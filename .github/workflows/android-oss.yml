@@ -1,0 +1,218 @@
+# Mirror one signed Android release from Viin-zx/dsh-mobile into the public download
+# bucket so the App's update check and the website read the same manifest.
+#
+# Dispatch with an existing release tag such as android-v0.0.1. The workflow downloads
+# that release's two APKs and their `.sha256` sidecars, verifies them, uploads them under
+# updates/android/, and rewrites updates/android/latest.json last. The manifest is the
+# only place download URLs are assembled; the App and the website never guess file names.
+#
+# This workflow must stay on the default branch: GitHub only offers workflow_dispatch
+# workflows that exist there. Configure OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET, and
+# optionally OSS_BUCKET, OSS_REGION, OSS_ENDPOINT and MAUWORK_DOWNLOAD_ORIGIN, like the
+# desktop release workflow. The bucket must be publicly readable at that origin.
+name: Publish Android · OSS
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Android release tag to mirror, such as android-v0.0.1.'
+        required: true
+        type: string
+      force:
+        description: 'Rewrite latest.json even when it already names an equal or newer build.'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REPO: Viin-zx/dsh-mobile
+  WEBSITE_PREFIX: updates/android
+
+concurrency:
+  group: android-oss-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to Aliyun OSS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the published Android assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^android-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "release_tag must look like android-v0.0.1" >&2
+            exit 1
+          fi
+          mkdir -p assets
+          gh release download "$RELEASE_TAG" --repo "$SOURCE_REPO" --dir assets \
+            --pattern 'dsh-mobile-android-v*.apk' \
+            --pattern 'dsh-mobile-android-v*.apk.sha256' \
+            --pattern 'dsh-mobile-android-release.json'
+          ls -l assets
+      - name: Verify the APKs and their descriptor
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          ( cd assets && for sidecar in *.apk.sha256; do sha256sum -c "$sidecar"; done )
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+
+          tag = os.environ['RELEASE_TAG']
+          root = pathlib.Path('assets')
+          descriptor = json.loads((root / 'dsh-mobile-android-release.json').read_text())
+          version = descriptor.get('version')
+          version_code = descriptor.get('versionCode')
+          if descriptor.get('releaseTag') != tag:
+              raise SystemExit(f"descriptor names {descriptor.get('releaseTag')}, expected {tag}")
+          if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version) or f'android-v{version}' != tag:
+              raise SystemExit(f'descriptor version {version!r} does not match {tag}')
+          if not isinstance(version_code, int) or isinstance(version_code, bool) or version_code <= 0:
+              raise SystemExit(f'descriptor versionCode {version_code!r} is invalid')
+          apks = sorted(root.glob('*.apk'))
+          if len(apks) != 2:
+              raise SystemExit(f'expected two APK lanes, found {len(apks)}')
+          for apk in apks:
+              if not apk.with_name(apk.name + '.sha256').is_file():
+                  raise SystemExit(f'{apk.name} has no .sha256 sidecar')
+          print(f'verified {tag}: version={version} versionCode={version_code}')
+          PY
+      - name: Publish the APKs and manifest to Aliyun OSS
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'mauwork-releases' }}
+          OSS_REGION: ${{ vars.OSS_REGION || 'cn-hangzhou' }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+          DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_DOWNLOAD_ORIGIN || 'https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com' }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          PREFIX: updates/android
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ -z "$OSS_ACCESS_KEY_ID" ] || [ -z "$OSS_ACCESS_KEY_SECRET" ]; then
+            echo 'OSS_ACCESS_KEY_ID and OSS_ACCESS_KEY_SECRET are not configured.' >&2
+            exit 1
+          fi
+          python3 -m pip install --user boto3 >/dev/null 2>&1
+          python3 - <<'PY'
+          import json
+          import os
+          import time
+          import urllib.request
+          from pathlib import Path
+          from urllib.error import HTTPError, URLError
+
+          import boto3
+          from botocore.config import Config
+          from botocore.exceptions import ClientError
+          from boto3.s3.transfer import TransferConfig
+
+          endpoint = os.environ.get('OSS_ENDPOINT', '').strip() or 'https://oss-cn-hangzhou.aliyuncs.com'
+          bucket = os.environ.get('OSS_BUCKET', '').strip() or 'mauwork-releases'
+          region = os.environ.get('OSS_REGION', '').strip() or 'cn-hangzhou'
+          origin = os.environ['DOWNLOAD_ORIGIN'].strip().rstrip('/')
+          prefix = os.environ['PREFIX'].strip().strip('/')
+          tag = os.environ['RELEASE_TAG'].strip()
+          force = os.environ.get('FORCE', '').strip().lower() == 'true'
+
+          root = Path('assets')
+          descriptor = json.loads((root / 'dsh-mobile-android-release.json').read_text())
+          version = descriptor['version']
+          version_code = descriptor['versionCode']
+
+          apks = sorted(root.glob('*.apk'))
+          iroh = [path for path in apks if path.name.endswith('-iroh.apk')]
+          compatibility = [path for path in apks if path not in iroh]
+          if len(iroh) != 1 or len(compatibility) != 1:
+              raise SystemExit(f'expected one compatibility and one iroh APK, found {[p.name for p in apks]}')
+          iroh, compatibility = iroh[0], compatibility[0]
+
+          s3 = boto3.client(
+              's3',
+              endpoint_url=endpoint,
+              region_name=region,
+              aws_access_key_id=os.environ['OSS_ACCESS_KEY_ID'],
+              aws_secret_access_key=os.environ['OSS_ACCESS_KEY_SECRET'],
+              config=Config(
+                  signature_version='s3',
+                  s3={'addressing_style': 'virtual'},
+                  retries={'max_attempts': 10, 'mode': 'adaptive'},
+                  connect_timeout=10,
+                  read_timeout=120,
+                  max_pool_connections=32,
+              ),
+          )
+          transfer = TransferConfig(max_concurrency=16, multipart_threshold=64 * 1024 * 1024, multipart_chunksize=16 * 1024 * 1024)
+          manifest_key = f'{prefix}/latest.json'
+
+          def current_version_code():
+              url = f'{origin}/{manifest_key}?t={int(time.time())}'
+              try:
+                  with urllib.request.urlopen(url, timeout=20) as response:
+                      manifest = json.loads(response.read())
+              except HTTPError as error:
+                  if error.code == 404:
+                      return None
+                  raise
+              except URLError as error:
+                  raise SystemExit(f'could not read the current manifest: {error.reason}')
+              code = manifest.get('versionCode') if isinstance(manifest, dict) else None
+              return code if isinstance(code, int) and not isinstance(code, bool) else None
+
+          published = current_version_code()
+          if published is not None and published >= version_code and not force:
+              raise SystemExit(f'latest.json already names versionCode {published}; pass force to replace it')
+
+          def exists(key, size):
+              try:
+                  return s3.head_object(Bucket=bucket, Key=key).get('ContentLength') == size
+              except ClientError as error:
+                  code = error.response.get('Error', {}).get('Code', '')
+                  if code in ('404', 'NotFound', 'NoSuchKey', 'NoSuchBucket'):
+                      return False
+                  raise
+
+          def upload(path, key, content_type):
+              size = path.stat().st_size
+              if exists(key, size):
+                  print(f'skipped {key} (already on OSS)', flush=True)
+                  return
+              s3.upload_file(str(path), bucket, key, Config=transfer,
+                             ExtraArgs={'ContentType': content_type, 'CacheControl': 'no-cache'})
+              print(f'uploaded {key} ({size / 1024 / 1024:.1f} MiB)', flush=True)
+
+          for apk in (compatibility, iroh):
+              upload(apk, f'{prefix}/{apk.name}', 'application/vnd.android.package-archive')
+              upload(apk.with_name(apk.name + '.sha256'), f'{prefix}/{apk.name}.sha256', 'text/plain; charset=utf-8')
+
+          manifest = {
+              'version': version,
+              'versionCode': version_code,
+              'releaseTag': tag,
+              'files': {
+                  'compatibility': f'{origin}/{prefix}/{compatibility.name}',
+                  'iroh': f'{origin}/{prefix}/{iroh.name}',
+              },
+          }
+          body = (json.dumps(manifest, ensure_ascii=False, indent=2) + '\n').encode()
+          s3.put_object(Bucket=bucket, Key=manifest_key, Body=body,
+                        ContentType='application/json', CacheControl='no-cache')
+          print(f'published {tag} (versionCode {version_code}) to {manifest_key}', flush=True)
+          PY
+      - name: Record the published manifest
+        env:
+          DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_DOWNLOAD_ORIGIN || 'https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com' }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          echo "Published ${RELEASE_TAG} to ${DOWNLOAD_ORIGIN}/updates/android/latest.json" >> "$GITHUB_STEP_SUMMARY"
