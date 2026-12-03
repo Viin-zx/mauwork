@@ -8,8 +8,10 @@
 #
 # This workflow must stay on the default branch: GitHub only offers workflow_dispatch
 # workflows that exist there. Configure OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET, and
-# optionally OSS_BUCKET, OSS_REGION, OSS_ENDPOINT and MAUWORK_DOWNLOAD_ORIGIN, like the
-# desktop release workflow. The bucket must be publicly readable at that origin.
+# optionally OSS_BUCKET, OSS_REGION and OSS_ENDPOINT, like the desktop release workflow,
+# plus MAUWORK_ANDROID_DOWNLOAD_ORIGIN naming the bucket's bound HTTPS custom domain —
+# Aliyun refuses to serve .apk files from the default OSS endpoint. The bucket must be
+# publicly readable at that origin.
 name: Publish Android · OSS
 
 on:
@@ -95,12 +97,16 @@ jobs:
           OSS_BUCKET: ${{ vars.OSS_BUCKET || 'mauwork-releases' }}
           OSS_REGION: ${{ vars.OSS_REGION || 'cn-hangzhou' }}
           OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
-          DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_DOWNLOAD_ORIGIN || 'https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com' }}
+          DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_ANDROID_DOWNLOAD_ORIGIN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           FORCE: ${{ inputs.force }}
         run: |
           if [ -z "$OSS_ACCESS_KEY_ID" ] || [ -z "$OSS_ACCESS_KEY_SECRET" ]; then
             echo 'OSS_ACCESS_KEY_ID and OSS_ACCESS_KEY_SECRET are not configured.' >&2
+            exit 1
+          fi
+          if [ -z "$DOWNLOAD_ORIGIN" ]; then
+            echo 'MAUWORK_ANDROID_DOWNLOAD_ORIGIN must name the bucket custom domain; the default OSS endpoint cannot serve APKs.' >&2
             exit 1
           fi
           python3 -m pip install --user boto3 >/dev/null 2>&1
@@ -211,7 +217,7 @@ jobs:
           PY
       - name: Record the published manifest
         env:
-          DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_DOWNLOAD_ORIGIN || 'https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com' }}
+          DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_ANDROID_DOWNLOAD_ORIGIN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           echo "Published ${RELEASE_TAG} to ${DOWNLOAD_ORIGIN}/${WEBSITE_PREFIX}/latest.json" >> "$GITHUB_STEP_SUMMARY"
