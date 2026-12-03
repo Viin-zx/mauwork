@@ -97,7 +97,6 @@ jobs:
           OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
           DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_DOWNLOAD_ORIGIN || 'https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com' }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-          PREFIX: updates/android
           FORCE: ${{ inputs.force }}
         run: |
           if [ -z "$OSS_ACCESS_KEY_ID" ] || [ -z "$OSS_ACCESS_KEY_SECRET" ]; then
@@ -122,7 +121,7 @@ jobs:
           bucket = os.environ.get('OSS_BUCKET', '').strip() or 'mauwork-releases'
           region = os.environ.get('OSS_REGION', '').strip() or 'cn-hangzhou'
           origin = os.environ['DOWNLOAD_ORIGIN'].strip().rstrip('/')
-          prefix = os.environ['PREFIX'].strip().strip('/')
+          prefix = os.environ['WEBSITE_PREFIX'].strip().strip('/')
           tag = os.environ['RELEASE_TAG'].strip()
           force = os.environ.get('FORCE', '').strip().lower() == 'true'
 
@@ -215,4 +214,4 @@ jobs:
           DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_DOWNLOAD_ORIGIN || 'https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com' }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          echo "Published ${RELEASE_TAG} to ${DOWNLOAD_ORIGIN}/updates/android/latest.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published ${RELEASE_TAG} to ${DOWNLOAD_ORIGIN}/${WEBSITE_PREFIX}/latest.json" >> "$GITHUB_STEP_SUMMARY"
