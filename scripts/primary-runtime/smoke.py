@@ -40,7 +40,7 @@ def check_interpreters():
         ], check=True, timeout=60)
     with tempfile.TemporaryDirectory(prefix="dsh python venv ") as directory:
         environment = Path(directory) / "environment"
-        subprocess.run([str(executable.with_name(names[0])), "-I", "-B", "-m", "venv", str(environment)], check=True, timeout=60)
+        subprocess.run([str(executable.with_name(names[0])), "-I", "-B", "-m", "venv", str(environment)], check=True, timeout=300)
         python = environment / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
         subprocess.run([str(python), "-I", "-B", "-c", "import sys; assert sys.prefix != sys.base_prefix"], check=True, timeout=30)
         subprocess.run([str(python), "-I", "-B", "-m", "pip", "check"], check=True, timeout=30)

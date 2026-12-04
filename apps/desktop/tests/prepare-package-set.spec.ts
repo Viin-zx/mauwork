@@ -153,7 +153,8 @@ it('copies no macOS tarball into the Windows package set', () => {
         writeFileSync(join(folder, file), '')
       }
     }
-    execFileSync('tar', ['-czf', join(inputs, `${stem}.tgz`), '-C', join(folder, '..'), 'package'])
+    // GNU tar reads the colon in a Windows drive path as a remote-host separator, so tar runs inside the output directory.
+    execFileSync('tar', ['-czf', `${stem}.tgz`, '-C', join(folder, '..'), 'package'], { cwd: inputs })
   }
   const output = join(root, 'output')
   prepareDesktopPackageSet([inputs], output, { platform: 'win32', arch: 'x64' })
