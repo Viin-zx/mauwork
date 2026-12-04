@@ -925,11 +925,11 @@ disabled
 - Android：OSS 已发布的 0.0.2 APK 解包 `classes.dex` 后内置 `https://mioagent.zrshuiwu.com/prod-api`，无需重打。
 - 插件：本机 desktop profile 装的是 0.8.18；用其真实 `PairKeyCache` 对正式 `pair-key` 冒烟，`k1` 解析为 ed25519、未知 kid 返回 `undefined`。
 - 中继取钥：正式与开发的 `relay-key` 公钥相同，131 sidecar 若仍指开发地址也能验正式租约；开发环境下线前应切到正式 `relay-key`。
-- 阻塞正式可用的剩余项：
-  - **桌面发行包**：最后发布的 `zr-0.1.9` 与 `dsh-v0.2.2-rc.5` 基线都没有 `c4b5c7a`（`MioAccount.getBusinessSession()/getBusinessBaseUrl()`），插件拿不到账号会话与地址；需按 HEAD 重出桌面安装包。
-  - **正式账号验收**：本机 `~/.dsh/.credentials.yaml` 里的 `mio-account/session` 属于开发环境（对正式 `GET /mobile/devices` 返回 401），需在正式环境登录测试账号后跑 `dev-live` 同款探针（注册→心跳→配对票→frpc→公网回源→删设备）。
-  - **插件 0.8.19**：只读设备列表等改动仍在 fork 工作树（未提交、未发版），npm 最新仍是 0.8.18。
-  - **插件目录**：正式环境的插件目录是否已加入 `@mauwork/mobile-access`（autoInstall）需与后端确认。
+- **正式账号验收（2026-12-04 通过）**：用正式测试账号跑生产探针（`.tmp/prod-live.mts`）全项 PASS：登录 → 注册（子域名按 `prod-<随机>` 分配）→ 租约 `r1` 验签与 `exp` 对齐 → `relay-endpoint-token` 返回 32 字符（不打印） → 心跳换新租约（jti 变化）→ 设备列表仅含 `publicUrl/subdomain`（无 lease/authToken/token 泄漏）→ 配对票 `k1` 验签与 `pk` 回显一致 → 真实 frpc 经 `relay.zrshuiwu.com:7001` 公网回源 HTTP 200 且证书透传 → 删设备后心跳 `known:false`。此前 `register`/`devices` 的 500（`dev/internal`）已由后端修复。
+- 待办：
+  - **桌面发行包**：`zr-0.2.0` 已发布（2026-12-04）：三平台 unsigned 安装包构建、OSS `updates/latest.json`（`tag:zr-0.2.0`）与 GitHub Release 均完成；Windows 更新 feed `nightly.yml` 已是 `0.2.2-rc.5.0.2.0`。该版本含 `getBusinessSession()/getBusinessBaseUrl()`，默认正式后端。
+  - **插件目录**：已用正式账号读取 `GET /plugins`（13 条），**没有 `@mauwork/mobile-access`**；需后台添加并设 `autoInstall=1`，否则新装桌面不会自动安装，插件市场也不展示。另有一条 `@zseven-w/dsh-android`（名称 Mauwork-android，autoInstall=1）不是本插件，需确认用途或是否放错。
+  - **插件 0.8.19**：只读设备列表等改动仍在 fork 工作树（未提交、未发版），npm 最新仍是 0.8.18；0.8.18 实包已核对为 `/mobile/devices/*` 路径与 P-256 手机公钥。
 
 ## 十四、里程碑（中继独立，可与后端并行）
 
