@@ -854,6 +854,83 @@ disabled
 - 手机重配：旧地址断连后点「重试」，刷新设备列表拿到新地址并重新配对；`directory-phones.json` 的 `approvedAt` 更新为本次时间（`2026-11-27T05:14:39Z`），命中「已批准公钥免二次审批」（§11.4 第 5 步）；WebView 连接 `https://192.168.111.30:3445`，TLS 指纹固定校验通过（`fingerprintPinned=true`），进入会话，桌面无审批弹窗。
 - 环境注意：手工选的 `192.168.111.27` 与网内既有设备冲突（ARP 命中 `58-11-22-90-db-0c`），Windows 报 `EADDRNOTAVAIL`，且改静态 IP 清空了 DHCP 下发的 DNS，造成短暂断网；恢复 DHCP 后正常。后续换址验收应选网内确认空闲的地址，或直接切换网络接口。
 
+### 13.2 公网 frps token 实测记录（2026-11-27）
+
+- 目的：验证客户端从 relay facts 取 `authToken` 后能登录共用公网 frps（`relay.zrshuiwu.com:7001`），不依赖本地配置兜底。
+- 环境：假后端以 `RELAY_DOMAIN=relay.zrshuiwu.com:10555`、`RELAY_ENDPOINT=relay.zrshuiwu.com:7001`、`RELAY_AUTH_TOKEN=<frps token>` 运行并下发 relay facts；桌面测试实例（`--host 127.0.0.1 --port 8090`）沿用原 home，重装 `0.8.16` 插件并重启。首次复测发现 `frpc.toml` 无 `[auth]`，根因是测试环境装的是 12:00 的旧构建（产物中 `relayAuthToken` 出现 0 次），重建后恢复。
+- 结果：
+  - 心跳后 `frpc.toml` 自动切到公网 endpoint 并写入 `[auth] method = "token"`；租约子域 `dev-rwyjxuet.relay.zrshuiwu.com`、`serverPort = 7001`。
+  - frpc 与 `112.74.165.95:7001` 建立 ESTABLISHED；`frpc.log` 无 login 失败，仅每轮 `start error: unknown-kid`（18:06–18:09 多次）。`start error` 是 NewProxy 被服务端插件拒绝，说明 **frps token 登录已通过**。
+  - 代理最终仍被 sidecar 拒绝：`unknown-kid` 表示 sidecar 不认识假后端 `r1` 公钥；且 131 无法访问本机假后端的 `/relay-key`，本链路无法自证到底。
+  - 公网地址 `https://dev-rwyjxuet.relay.zrshuiwu.com:10555/` 当前 TLS 握手失败（无代理可回源），符合预期。
+- 结论：客户端携带 token 的链路（配置兜底 + relay facts 下发 + 心跳热更新）已通到 frps 登录；端到端仍差服务端公钥分发（真实后端登记 `r1` 公钥）与 sidecar 域名过滤。
+
+### 13.3 开发环境接口契约核对（2026-11-30）
+
+- 环境：`https://mauwork.dev.zrshuiwu.com/prod-api/mio/client/v1/mobile`（真实后端首次上线）。
+- 匿名端点：`pair-key`/`relay-key` 均 200，`Cache-Control: public, max-age=86400`；`data.keys[]` 为单钥（`k1`/`r1`，`alg=EdDSA`），公钥为 59 字符 base64url SPKI，与客户端 `relay-key.ts` 生成格式一致；`r1` 公钥与假后端不同属预期。
+- 保护路由：register/heartbeat/devices/delete/pair-tickets 无 token 与坏 token 均 HTTP 401，包络 `{code:401,msg:"客户端身份无效",errorCode:"TOKEN_INVALID",traceId:<顶层>}`，与文档 §5 一致。
+- 发现并修复：真实后端所有成功包络带 `"errorCode": null`，桌面 `envelopeSchema` 原用 `.optional()` 会把成功判成 `PROTOCOL`；已改为 `.nullish()` 并加回归测试。Android `AccountApi` 的 `optString` 会把 JSON null 读成字面量 `"null"`，已同样加固（成功路径只按 `code==200` 判断，不受影响）。
+- 未完成：
+  - register/heartbeat 成功路径已验证（见下方复测）：`publicUrl` 带 `:10555`、`endpoint=relay.zrshuiwu.com:7001`、**未**下发 `authToken`（文档口径无此字段；共用 frps token 由客户端 `directory.relayAuthToken` 兜底，fact 优先、配置其次，见 `frpc-supervisor.ts`）。
+  - ~~131 sidecar 的 `LEASE_KEYS_URL` 仍指 `http://127.0.0.1:8080/...`（401）~~ 已由部署方改为 `https://mauwork.dev.zrshuiwu.com/prod-api/mio/client/v1/mobile/relay-key`（2026-11-30 生效，见下）。
+
+**联调实测（2026-11-30，账号 19379100101，经公网域名）**
+
+- 已通：密码登录 `POST {base}/mio/client/v1/auth/login/password` 返回 200 + 268 字符 accessToken（注意账号接口在 `/mio/client/v1` 下，不在 `/prod-api/auth`，后者会被若依拦成 401）；`GET /mobile/devices` 200 空列表；`DELETE /mobile/devices/{unknown}` 404 `dev/not-found`（98ms）。
+- 后端阻塞：`register` 合法请求 500 `dev/internal`（14.3s/14.7s/21.8s 三次，traceId `9805c142…`、`226b9a33…`、`80327f75…`）；`register` 坏参数（platform=android）>30s 无响应，未按文档 400；`heartbeat` 未知设备 >40s 无响应（应 200 `known:false`）；`pair-tickets` 目标设备不存在 500（15.1s，traceId `0fdf333d…`，应 404）。合法与非法请求都卡在同一量级，指向后端写路径的某个依赖调用超时（限流/会话 Redis 或 mobile 模块外部调用），非客户端请求内容问题。待后端排查，入口 traceId 已留证。
+- 中继取钥切换已验证：从公网 frps 主机（112.74.165.95）向 `192.168.110.131:9200/handler` 发「自签假租约（kid=r1）」返回 `bad-signature`（取钥失败时会是 `sidecar-error`），缺租约返回 `missing-lease`；公网 frps 的 `[[httpPlugins]] addr=192.168.110.131:9200` 与 131 sidecar 连通正常。
+- 待后端修复后跑 `E:\work\code\mauwork\.tmp\dev-live.mts`：注册→心跳→列表→配对票→验签→本机 frpc 走公网 frps→公网 URL 回源→删设备，一次跑完。
+
+**修复后复测（2026-11-30，全链路通过）**
+
+- 后端恢复（账号 19379100101）：register 200，relay facts 完整——`publicUrl=https://<sub>.relay.zrshuiwu.com:10555`（含端口）、`endpoint=relay.zrshuiwu.com:7001`；租约 600s，`did`/`sub`/`pk` 与设备一致，r1 验签通过，`leaseExpiresAt==exp*1000`；heartbeat `known=true account=READY pendingActions=[]` 且每次新租约（jti 变化）；list 只回 publicUrl/subdomain，无 lease/token/authToken 泄露；pair-tickets 200，票 120s、k1 验签通过、expiresAt 与 exp 一致。
+- 中继端到端：本机 frpc 0.72.0 携带租约登录公网 frps（7001，sidecar 验签通过），代理 `running`；`https://<sub>.relay.zrshuiwu.com:10555/` 回源 200，且客户端看到的证书指纹与本地回源证书完全一致（TLS 透传成立，手机指纹固定模型可用）；删除设备 204，删除后心跳 `known:false`。
+- 公网 frps 配置修正：删除 `/opt/relay-frps/etc/frps.toml` 的 `subDomainHost = "relay.zrshuiwu.com"`（备份 `frps.toml.bak-20261130`）并重启 `relay-frps`。frps 0.72 会拒绝落在 `subDomainHost` 下的 `customDomains`（报 `should not belong to subdomain host`），与客户端用 customDomains + sidecar 校验 `custom_domains` 的设计冲突；该 relay-frps 为独立数据面实例，无其他代理使用。
+- 客户端兼容修复：设备不存在时真后端返回 `account:null`/`relay:null`，`heartbeatResponseSchema` 改 `.nullish()` 归一为 undefined 并加回归测试；directory-client 11 项测试、typecheck 全绿。
+- 观察项：frpc 0.72 的 `/api/status` 按代理类型分组（`{"https":[{name,status,...}]}`）；`frpc-supervisor.ts` 的 `proxyState()` 已按类型键解析，无需改动（探针曾误按 `proxies` 数组读取，已修正）。
+- 部署注意：relay facts 不含 `authToken`，指向共用 frps 的桌面端需配置 `directory.relayAuthToken`；supervisor 以 facts 下发的 token 优先、配置兜底。**（已由 §13.4 的接口下发取代，配置兜底已删除）**
+- 探针设备均已删除（`DELETE 204`），账户下无残留。
+
+**真机 5G 中继实测（2026-11-30，验收 7 通过）**
+
+- 手机：Xiaomi `2410DPN6CC`（`8fdfeef3`），debug 包重建为 `-PmauworkAccountBaseUrl=https://mauwork.dev.zrshuiwu.com/prod-api -PirohNative=false`；关闭 Wi-Fi（`wifi_on=0`），仅中国电信蜂窝。
+- 桌面：测试实例 `DSH_HOME=E:\work\code\mauwork\.tmp\mobile-it\home`，`MIO_BUSINESS_BASE_URL=https://mauwork.dev.zrshuiwu.com/prod-api`，当前工作树构建的插件 0.8.16，`directory.relayAuthToken` 兜底共用 frps token；账号 19379100101 登录后「重新添加设备」（此前脚本测试删过设备）注册成功，子域 `dev-tlrigeejf44nrm3jqz7pi4ua5w`，frpc 代理 `running`。
+- 公网入口：`https://<sub>:10555/` 未认证返回 401（预期），TLS 指纹 `33:4A:16:…:7C:2A:34` 与注册上报的 `tlsFingerprint` 完全一致（TLS 透传成立）。
+- 手机同账号登录 → 设备列表 `zxz 在线` → 点连接 → WebView 打开桌面工作区（会话列表可见），桌面日志 `upstream auth {\"outcome\":\"accepted\"}`；随后手机在蜂窝网络下发消息，桌面 09:55:52 记录 `task event=task-completed-announced`（turn 1），两端可见消息与回复。
+- 结论：注册→配对→公网中继→指纹校验→会话收发全链路在「真机 + 蜂窝 + 真实公网中继 + 真实开发后端」下通过。
+- 发布前遗留（非功能缺陷）：~~relay facts 仍无 `authToken`，生产桌面需要后端补下发或注入 `directory.relayAuthToken`~~ 已解决：后端新增 `GET /mobile/relay-endpoint-token` 下发，见 §13.4；生产后端需部署 mobile 接口。
+- 观察项：网关日志周期性出现 `http failure kind=parser status=400`（带 suppressed 计数），不影响消息收发，疑似手机端某个轮询请求，待后续定位。
+
+### 13.4 中继 token 改由账号接口下发（2026-12-03）
+
+- 接口：`GET /mio/client/v1/mobile/relay-endpoint-token`，Bearer 鉴权，成功 `{code:200,data:{token}}`；返回的是共用 frps 的 client token，后端禁用 token 认证时按文档返回 404。
+- 客户端实现（插件 0.8.18）：
+  - `DirectoryClient.relayEndpointToken()`：GET、不带 `content-type`/`x-device-id`，按 `data.token` 做 wire 校验；错误仍走 `DirectoryRequestError`。
+  - `runtime.ts` 在 relay facts 不带 `authToken` 时拉取该接口，按「账号 accessToken」缓存在内存：同一会话只取一次；replaced 会话（登录/刷新/切号）重新拉取；404 缓存为「无 token」，frpc 配置不写 `[auth]`；其它失败只记一行 warning 并继续以无 token 配置启动，不阻塞注册/心跳。
+  - relay facts 自带 `authToken` 时仍优先使用，不调用接口。
+  - 删除部署侧配置兜底：`DirectoryRelayOptions.authToken` 与 `FrpcSupervisorOptions.authToken` 均已移除，`frpc-supervisor` 只消费 facts 上的 token。
+- 自动化：新增接口客户端用例（GET 鉴权、无多余头、缺 token 判 `PROTOCOL`）与 runtime 用例（成功写入 `[auth]`、同会话只取一次、404 不写 `[auth]`、换会话重取）；`npm run typecheck`、全量 2798 项测试、`npm run build`、`check:version`、`check:docs` 均通过。
+- 真后端实测（开发环境，账号 19379100101）：直接用测试 home 的会话 token 调用接口，HTTP 200、`data.token` 32 字符、`errorCode:null`、210ms；运行中的 0.8.18 测试实例 `frpc.toml` 内 token 与接口返回在内存比对一致（未打印 token），插件日志 `relay connection is up`、无 `relay token:` 告警，说明该实例的 `[auth]` 来自本接口。
+- 发布前遗留更新：原「生产桌面需注入 `directory.relayAuthToken`」关闭；生产后端部署 `/relay-endpoint-token` 后即生效。
+
+### 13.5 正式环境上线核对（2026-12-04）
+
+- 正式后端（`https://mioagent.zrshuiwu.com/prod-api/mio/client/v1/mobile`，miowork 的生产地址）已部署 mobile 接口：
+  - 匿名端点：`pair-key`/`relay-key` HTTP 200、`Cache-Control: public, max-age=86400`、单钥 `k1`/`r1`（EdDSA），成功包络带 `errorCode:null`；公钥与开发环境逐字节一致。
+  - 保护路由：`register`/`devices`/`pair-tickets` 无 token 均 HTTP 401 `TOKEN_INVALID`；`relay-endpoint-token` 未登录也返回 401（移动端鉴权过滤器对任意 `/mobile/*` 路径先返回 401，匿名请求无法证明该路由存在）。
+  - 账号接口：`POST /auth/login/password` 空包 400，`GET /users/me` 未登录按若依壳返回 HTTP 200 + `code:401`，与既有账号服务一致。
+  - WAF 注意：正式域名会以 403 拒绝 Python-urllib 的默认 UA；探针改用 curl UA 或 curl 直连即可。
+- 桌面默认地址：仓库 HEAD 的 `packages/bundle/base/cordis.patch.yml` 已是 `https://mioagent.zrshuiwu.com/prod-api`（开发启动脚本仍注入 `mioagent.dev`）；本次把本机工作树遗留的开发地址覆盖恢复为正式，与 HEAD 无差异。
+- Android：OSS 已发布的 0.0.2 APK 解包 `classes.dex` 后内置 `https://mioagent.zrshuiwu.com/prod-api`，无需重打。
+- 插件：本机 desktop profile 装的是 0.8.18；用其真实 `PairKeyCache` 对正式 `pair-key` 冒烟，`k1` 解析为 ed25519、未知 kid 返回 `undefined`。
+- 中继取钥：正式与开发的 `relay-key` 公钥相同，131 sidecar 若仍指开发地址也能验正式租约；开发环境下线前应切到正式 `relay-key`。
+- 阻塞正式可用的剩余项：
+  - **桌面发行包**：最后发布的 `zr-0.1.9` 与 `dsh-v0.2.2-rc.5` 基线都没有 `c4b5c7a`（`MioAccount.getBusinessSession()/getBusinessBaseUrl()`），插件拿不到账号会话与地址；需按 HEAD 重出桌面安装包。
+  - **正式账号验收**：本机 `~/.dsh/.credentials.yaml` 里的 `mio-account/session` 属于开发环境（对正式 `GET /mobile/devices` 返回 401），需在正式环境登录测试账号后跑 `dev-live` 同款探针（注册→心跳→配对票→frpc→公网回源→删设备）。
+  - **插件 0.8.19**：只读设备列表等改动仍在 fork 工作树（未提交、未发版），npm 最新仍是 0.8.18。
+  - **插件目录**：正式环境的插件目录是否已加入 `@mauwork/mobile-access`（autoInstall）需与后端确认。
+
 ## 十四、里程碑（中继独立，可与后端并行）
 
 | 阶段 | 内容 | 工期 | 出口条件 |
@@ -887,7 +964,7 @@ disabled
 | T13 | Android | 登录 + 我的电脑列表 | T2 | 真机登录、列表、刷新、离线态正确 —— **已完成（2026-11-26）**：API 36 模拟器 + 假后端实测短信登录、列表排序、手动刷新、离线/最后在线、空列表、重启后会话保留、401 回登录页带失效提示、15 秒自动刷新；18 项单测（8 HTTP + 6 解析 + 4 存储）通过，lint 通过 |
 | T14 | Android | 连接编排 + 存储 + 指纹校验 + 自动重配 | T9,T13 | 验收 3–8、13、21 通过 |
 | T15 | Android | 错误文案 + 设置 + 扫码兜底 | T14 | 验收 16、17 通过 |
-| T16 | 联合 | 验收 1–24 + 抓包检查 | 全部 | 全过 —— **14/17 的中继半句与 8 的桌面换 IP 分支已完成（2026-11-27）**：frpc 进包后实测离账号即断开、重新添加恢复、后端停机 12 秒内已建立的中继不断且二维码接口仍可用；换址后桌面 2 秒内重签证书并上报新 origins，手机点重试免二次审批连上新地址（见 §13.1）；**7 仍需真实公网中继**（子域名 DNS + 证书 + 手机 5G） |
+| T16 | 联合 | 验收 1–24 + 抓包检查 | 全部 | 全过 —— **14/17 的中继半句与 8 的桌面换 IP 分支已完成（2026-11-27）**：frpc 进包后实测离账号即断开、重新添加恢复、后端停机 12 秒内已建立的中继不断且二维码接口仍可用；换址后桌面 2 秒内重签证书并上报新 origins，手机点重试免二次审批连上新地址（见 §13.1）；**7 已完成真机 5G 全链路（2026-11-30）：手机蜂窝→公网 frps→桌面网关→agent 收发，两端消息可见（§13.3 实测记录）；此前桌面侧脚本端到端同日通过**；sidecar 公钥分发与 frps `subDomainHost` 冲突均已修正 |
 
 **本仓库开发规范（T3 必读）**：ESM + 本地相对导入带 `.ts`；注册走 `ctx.effect()`/`ctx.on()`；错误用 `HarnessError`；不得新增 `as unknown`；导出必须有 JSDoc（`@param`/`@returns`）；改包同步 README 双语；新建文件 LF；提交前 `pnpm run typecheck`、相关测试、`pnpm run lint`。
 
