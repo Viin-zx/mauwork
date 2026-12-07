@@ -1,0 +1,164 @@
+# Mirror one plugin release from Viin-zx/dsh-mobile into the public download bucket so the
+# plugin can be installed from a plain .tgz link, without the npm registry.
+#
+# Dispatch with an existing plugin release tag such as v0.8.22. The workflow downloads
+# that release's tarball and its `.sha256` sidecar, verifies the checksum and the version
+# in the file name, uploads both under updates/plugins/, then checks the public URL.
+# Install with: dsh plugin --profile web add <origin>/updates/plugins/<tarball>
+#
+# This workflow must stay on the default branch: GitHub only offers workflow_dispatch
+# workflows that exist there. Configure OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET, and
+# optionally OSS_BUCKET, OSS_REGION and OSS_ENDPOINT, like the desktop release workflow.
+# MAUWORK_ANDROID_DOWNLOAD_ORIGIN names the bucket's bound HTTPS custom domain; it is
+# reused here so plugin links share the same origin as the App downloads.
+name: Publish Plugin · OSS
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Plugin release tag to mirror, such as v0.8.22.'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_REPO: Viin-zx/dsh-mobile
+  PLUGIN_PREFIX: updates/plugins
+
+concurrency:
+  group: plugin-oss-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to Aliyun OSS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the published plugin assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "release_tag must look like v0.8.22" >&2
+            exit 1
+          fi
+          mkdir -p assets
+          gh release download "$RELEASE_TAG" --repo "$SOURCE_REPO" --dir assets \
+            --pattern 'mauwork-mobile-access-*.tgz' \
+            --pattern 'dsh-mobile-plugin.sha256'
+          ls -l assets
+      - name: Verify the tarball and its checksum
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          ( cd assets && sha256sum -c dsh-mobile-plugin.sha256 )
+          python3 - <<'PY'
+          import os
+          import pathlib
+
+          tag = os.environ['RELEASE_TAG']
+          expected = f'mauwork-mobile-access-{tag[1:]}.tgz'
+          root = pathlib.Path('assets')
+          tarballs = sorted(root.glob('mauwork-mobile-access-*.tgz'))
+          if len(tarballs) != 1:
+              raise SystemExit(f'expected one tarball, found {[p.name for p in tarballs]}')
+          tarball = tarballs[0]
+          if tarball.name != expected:
+              raise SystemExit(f'tarball {tarball.name} does not match {tag}')
+          sidecar = root / 'dsh-mobile-plugin.sha256'
+          if not sidecar.is_file():
+              raise SystemExit('dsh-mobile-plugin.sha256 is missing')
+          print(f'verified {tarball.name} ({tarball.stat().st_size} bytes)')
+          PY
+      - name: Publish the tarball to Aliyun OSS
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'mauwork-releases' }}
+          OSS_REGION: ${{ vars.OSS_REGION || 'cn-hangzhou' }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ -z "$OSS_ACCESS_KEY_ID" ] || [ -z "$OSS_ACCESS_KEY_SECRET" ]; then
+            echo 'OSS_ACCESS_KEY_ID and OSS_ACCESS_KEY_SECRET are not configured.' >&2
+            exit 1
+          fi
+          python3 -m pip install --user boto3 >/dev/null 2>&1
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          import boto3
+          from botocore.config import Config
+          from botocore.exceptions import ClientError
+          from boto3.s3.transfer import TransferConfig
+
+          endpoint = os.environ.get('OSS_ENDPOINT', '').strip() or 'https://oss-cn-hangzhou.aliyuncs.com'
+          bucket = os.environ.get('OSS_BUCKET', '').strip() or 'mauwork-releases'
+          region = os.environ.get('OSS_REGION', '').strip() or 'cn-hangzhou'
+          prefix = os.environ['PLUGIN_PREFIX'].strip().strip('/')
+
+          root = Path('assets')
+          tarball = next(root.glob('mauwork-mobile-access-*.tgz'))
+          sidecar = root / 'dsh-mobile-plugin.sha256'
+
+          s3 = boto3.client(
+              's3',
+              endpoint_url=endpoint,
+              region_name=region,
+              aws_access_key_id=os.environ['OSS_ACCESS_KEY_ID'],
+              aws_secret_access_key=os.environ['OSS_ACCESS_KEY_SECRET'],
+              config=Config(
+                  signature_version='s3',
+                  s3={'addressing_style': 'virtual'},
+                  retries={'max_attempts': 10, 'mode': 'adaptive'},
+                  connect_timeout=10,
+                  read_timeout=120,
+                  max_pool_connections=32,
+              ),
+          )
+          transfer = TransferConfig(max_concurrency=16, multipart_threshold=64 * 1024 * 1024, multipart_chunksize=16 * 1024 * 1024)
+
+          def exists(key, size):
+              try:
+                  return s3.head_object(Bucket=bucket, Key=key).get('ContentLength') == size
+              except ClientError as error:
+                  code = error.response.get('Error', {}).get('Code', '')
+                  if code in ('404', 'NotFound', 'NoSuchKey', 'NoSuchBucket'):
+                      return False
+                  raise
+
+          def upload(path, key, content_type):
+              size = path.stat().st_size
+              if exists(key, size):
+                  print(f'skipped {key} (already on OSS)', flush=True)
+                  return
+              s3.upload_file(str(path), bucket, key, Config=transfer,
+                             ExtraArgs={'ContentType': content_type,
+                                        'CacheControl': 'public, max-age=31536000, immutable'})
+              print(f'uploaded {key} ({size / 1024 / 1024:.1f} MiB)', flush=True)
+
+          upload(tarball, f'{prefix}/{tarball.name}', 'application/gzip')
+          upload(sidecar, f'{prefix}/{tarball.name}.sha256', 'text/plain; charset=utf-8')
+          PY
+      - name: Verify the public install URL
+        env:
+          DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_ANDROID_DOWNLOAD_ORIGIN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOWNLOAD_ORIGIN" ]; then
+            echo 'MAUWORK_ANDROID_DOWNLOAD_ORIGIN must name the bucket custom domain.' >&2
+            exit 1
+          fi
+          URL="${DOWNLOAD_ORIGIN%/}/${PLUGIN_PREFIX}/mauwork-mobile-access-${RELEASE_TAG#v}.tgz"
+          headers="$(curl -fsSI --retry 5 --retry-delay 3 "$URL")"
+          size="$(stat -c %s "assets/mauwork-mobile-access-${RELEASE_TAG#v}.tgz")"
+          echo "$headers" | grep -qi "^content-length: ${size}" || { echo "unexpected length at $URL" >&2; exit 1; }
+          echo "Install URL: $URL" >> "$GITHUB_STEP_SUMMARY"
