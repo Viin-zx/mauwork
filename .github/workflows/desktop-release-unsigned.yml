@@ -144,9 +144,9 @@ jobs:
 
   macos-arm64:
     needs: version
-    # macos-14 arm64 repeatedly failed runner acquisition under hosted capacity
-    # constraints; macos-15 is the same architecture on a different pool.
-    runs-on: macos-15
+    # macos-14 and macos-15 arm64 repeatedly failed runner acquisition under hosted
+    # capacity constraints; macos-26 is the same architecture on a newer pool.
+    runs-on: macos-26
     timeout-minutes: 240
     env:
       MAUWORK_DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_DOWNLOAD_ORIGIN || 'https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com' }}
