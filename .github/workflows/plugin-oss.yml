@@ -1,10 +1,16 @@
-# Mirror one plugin release from Viin-zx/dsh-mobile into the public download bucket so the
-# plugin can be installed from a plain .tgz link, without the npm registry.
+# Mirror one plugin release from Viin-zx/dsh-mobile into the public download bucket and
+# rebuild the static npm registry catalog that serves fixed-name installs and updates.
 #
-# Dispatch with an existing plugin release tag such as v0.8.22. The workflow downloads
+# Dispatch with an existing plugin release tag such as v0.8.25. The workflow downloads
 # that release's tarball and its `.sha256` sidecar, verifies the checksum and the version
-# in the file name, uploads both under updates/plugins/, then checks the public URL.
-# Install with: dsh plugin --profile web add <origin>/updates/plugins/<tarball>
+# in the file name, uploads both under updates/plugins/, rebuilds the packument under
+# updates/npm/@mauwork/mobile-access from every tarball in that prefix, then checks the
+# public URLs. Install with: dsh plugin --profile desktop add @mauwork/mobile-access
+#
+# The packument is a minimal npm registry document: name, dist-tags.latest, versions with
+# each tarball's package.json plus dist.tarball/integrity/shasum, and time. It is written
+# last, so a failed rebuild leaves the previous catalog in place. It carries no-store so a
+# release is visible immediately; pnpm's local metadata cache may lag a few minutes.
 #
 # This workflow must stay on the default branch: GitHub only offers workflow_dispatch
 # workflows that exist there. Configure OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET, and
@@ -27,6 +33,9 @@ permissions:
 env:
   SOURCE_REPO: Viin-zx/dsh-mobile
   PLUGIN_PREFIX: updates/plugins
+  # Registry object pnpm fetches for @mauwork/mobile-access; OSS resolves the `@` and an
+  # encoded `%2F` in the same path. One object holds the whole catalog.
+  PACKUMENT_KEY: updates/npm/@mauwork/mobile-access
 
 concurrency:
   group: plugin-oss-${{ inputs.release_tag }}
@@ -76,22 +85,34 @@ jobs:
               raise SystemExit('dsh-mobile-plugin.sha256 is missing')
           print(f'verified {tarball.name} ({tarball.stat().st_size} bytes)')
           PY
-      - name: Publish the tarball to Aliyun OSS
+      - name: Publish the tarball and rebuild the registry catalog on Aliyun OSS
         env:
           OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
           OSS_BUCKET: ${{ vars.OSS_BUCKET || 'mauwork-releases' }}
           OSS_REGION: ${{ vars.OSS_REGION || 'cn-hangzhou' }}
           OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+          DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_ANDROID_DOWNLOAD_ORIGIN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           if [ -z "$OSS_ACCESS_KEY_ID" ] || [ -z "$OSS_ACCESS_KEY_SECRET" ]; then
             echo 'OSS_ACCESS_KEY_ID and OSS_ACCESS_KEY_SECRET are not configured.' >&2
             exit 1
           fi
+          if [ -z "$DOWNLOAD_ORIGIN" ]; then
+            echo 'MAUWORK_ANDROID_DOWNLOAD_ORIGIN must name the bucket custom domain.' >&2
+            exit 1
+          fi
           python3 -m pip install --user boto3 >/dev/null 2>&1
           python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
           import os
+          import re
+          import tarfile
+          import tempfile
+          from datetime import timezone
           from pathlib import Path
 
           import boto3
@@ -103,6 +124,12 @@ jobs:
           bucket = os.environ.get('OSS_BUCKET', '').strip() or 'mauwork-releases'
           region = os.environ.get('OSS_REGION', '').strip() or 'cn-hangzhou'
           prefix = os.environ['PLUGIN_PREFIX'].strip().strip('/')
+          packument_key = os.environ['PACKUMENT_KEY'].strip().strip('/')
+          origin = os.environ['DOWNLOAD_ORIGIN'].strip().rstrip('/')
+          release_version = os.environ['RELEASE_TAG'][1:]
+
+          package_name = '@mauwork/mobile-access'
+          tarball_pattern = re.compile(r'^mauwork-mobile-access-(\d+\.\d+\.\d+)\.tgz$')
 
           root = Path('assets')
           tarball = next(root.glob('mauwork-mobile-access-*.tgz'))
@@ -146,8 +173,72 @@ jobs:
 
           upload(tarball, f'{prefix}/{tarball.name}', 'application/gzip')
           upload(sidecar, f'{prefix}/{tarball.name}.sha256', 'text/plain; charset=utf-8')
+
+          # Rebuild from every tarball already in the prefix, so an earlier version stays
+          # installable. Each entry is the tarball's own package.json, which is what pnpm
+          # view prints for a version, plus the dist block an npm registry adds.
+          catalog = []
+          for page in s3.get_paginator('list_objects_v2').paginate(Bucket=bucket, Prefix=f'{prefix}/'):
+              catalog.extend(page.get('Contents', []))
+
+          versions = {}
+          published = {}
+          with tempfile.TemporaryDirectory() as scratch:
+              for entry in sorted(catalog, key=lambda item: item['Key']):
+                  name = entry['Key'].rsplit('/', 1)[-1]
+                  match = tarball_pattern.match(name)
+                  if match is None:
+                      continue
+                  version = match.group(1)
+                  local = Path(scratch) / name
+                  s3.download_file(bucket, entry['Key'], str(local), Config=transfer)
+                  data = local.read_bytes()
+                  with tarfile.open(local, 'r:gz') as archive:
+                      try:
+                          member = archive.getmember('package/package.json')
+                      except KeyError:
+                          raise SystemExit(f'{name} has no package/package.json')
+                      manifest_file = archive.extractfile(member)
+                      if manifest_file is None:
+                          raise SystemExit(f'{name} has an unreadable package/package.json')
+                      manifest = json.load(manifest_file)
+                  if manifest.get('name') != package_name or manifest.get('version') != version:
+                      raise SystemExit(f'{name} holds {manifest.get("name")}@{manifest.get("version")}')
+                  manifest['dist'] = {
+                      'tarball': f'{origin}/{entry["Key"]}',
+                      'integrity': 'sha512-' + base64.b64encode(hashlib.sha512(data).digest()).decode('ascii'),
+                      'shasum': hashlib.sha1(data).hexdigest(),
+                  }
+                  versions[version] = manifest
+                  published[version] = entry['LastModified'].astimezone(timezone.utc)
+
+          if release_version not in versions:
+              raise SystemExit(f'{release_version} is not in {prefix} after upload')
+
+          ordered = sorted(versions, key=lambda version: tuple(int(part) for part in version.split('.')))
+          latest = ordered[-1]
+          stamp = lambda moment: moment.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+          packument = {
+              'name': package_name,
+              'dist-tags': {'latest': latest},
+              'versions': {version: versions[version] for version in ordered},
+              'time': {
+                  **{version: stamp(published[version]) for version in ordered},
+                  'created': stamp(min(published.values())),
+                  'modified': stamp(max(published.values())),
+              },
+          }
+          # Written last: a failure above leaves the previous catalog untouched.
+          s3.put_object(
+              Bucket=bucket,
+              Key=packument_key,
+              Body=json.dumps(packument, indent=2, sort_keys=True).encode('utf-8'),
+              ContentType='application/json; charset=utf-8',
+              CacheControl='no-store',
+          )
+          print(f'published {packument_key} with latest {latest} ({len(versions)} versions)', flush=True)
           PY
-      - name: Verify the public install URL
+      - name: Verify the public install URLs
         env:
           DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_ANDROID_DOWNLOAD_ORIGIN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -161,4 +252,18 @@ jobs:
           headers="$(curl -fsSI --retry 5 --retry-delay 3 "$URL")"
           size="$(stat -c %s "assets/mauwork-mobile-access-${RELEASE_TAG#v}.tgz")"
           echo "$headers" | grep -qi "^content-length: ${size}" || { echo "unexpected length at $URL" >&2; exit 1; }
-          echo "Install URL: $URL" >> "$GITHUB_STEP_SUMMARY"
+          CATALOG_URL="${DOWNLOAD_ORIGIN%/}/${PACKUMENT_KEY}"
+          catalog="$(curl -fsS --retry 5 --retry-delay 3 "$CATALOG_URL")"
+          CATALOG="$catalog" node -e '
+            const expected = process.env.RELEASE_TAG.slice(1)
+            const catalog = JSON.parse(process.env.CATALOG)
+            const latest = catalog["dist-tags"].latest
+            if (latest !== expected) throw new Error(`catalog latest is ${latest}, expected ${expected}`)
+            const entry = catalog.versions[expected]
+            if (entry === undefined) throw new Error(`catalog has no ${expected}`)
+            if (!entry.dist.integrity.startsWith("sha512-")) throw new Error("catalog entry has no sha512 integrity")
+            console.log(`Catalog latest ${latest}; tarball ${entry.dist.tarball}`)
+          '
+          echo "Install command: dsh plugin --profile desktop add @mauwork/mobile-access" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tarball URL: $URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "Registry catalog: $CATALOG_URL" >> "$GITHUB_STEP_SUMMARY"
