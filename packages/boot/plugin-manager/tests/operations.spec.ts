@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PassThrough } from 'node:stream'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { getDshRuntimeVersion, initProfile, readProfileManifest } from '@deepseek-ai/dsh-app-boot'
+import { getDshRuntimeVersion, initProfile, MAUWORK_PLUGIN_REGISTRY, readProfileManifest } from '@deepseek-ai/dsh-app-boot'
 import { anchorPathSpec, readProfileRegistry, runPluginCommand, runProfilePnpm, viewProfilePackage } from '../src/operations.ts'
 
 /** The manifest fields an inspection prints. */
@@ -1071,6 +1071,14 @@ it('reads the registry pnpm\'s own configuration names in the profile, and answe
   expect(await readProfileRegistry(dir, { timeoutMs: 5 })).toBeNull()
   answer({ exitCode: 0, stdout: '', stderr: '' })
   expect(await readProfileRegistry(dir, { timeoutMs: 5 })).toBeNull()
+})
+
+it('adds the @mauwork registry line to a profile that has none before asking pnpm', async () => {
+  const { dir } = fixture()
+  rmSync(join(dir, '.npmrc'))
+  command.run.mockResolvedValueOnce({ exitCode: 0, stdout: '{}', stderr: '' } as never)
+  await viewProfilePackage(dir, '@mauwork/mobile-access', { fields: VIEW_FIELDS, timeoutMs: 5 })
+  expect(readFileSync(join(dir, '.npmrc'), 'utf8')).toBe(`@mauwork:registry=${MAUWORK_PLUGIN_REGISTRY}\n`)
 })
 
 it('asks the registry through pnpm view in the profile directory, without pnpm\'s own retries, and reports how the lookup ended', async () => {

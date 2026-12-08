@@ -15,10 +15,12 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   composeEntries,
   createRuntimeResolution,
+  ensureMauworkRegistry,
   getDshRuntimeVersion,
   initProfile,
   loadProfile,
   loadProfileDirectory,
+  MAUWORK_PLUGIN_REGISTRY,
   PROFILE_COMPATIBILITY_FILENAME,
   PROFILE_PATCH_FILENAME,
   readProfileManifest,
@@ -240,6 +242,25 @@ describe('initProfile', () => {
     expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(['@deepseek-ai/dsh-base'])
     expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toContain('- id: x')
   })
+
+  it('adds the @mauwork registry line once and never replaces a value the user set', () => {
+    const dir = resolveProfileDir('registry', tmp())
+    initProfile(dir, [])
+    const npmrc = join(dir, '.npmrc')
+    expect(readFileSync(npmrc, 'utf8')).toBe(`@mauwork:registry=${MAUWORK_PLUGIN_REGISTRY}\n`)
+    initProfile(dir, [])
+    expect(readFileSync(npmrc, 'utf8')).toBe(`@mauwork:registry=${MAUWORK_PLUGIN_REGISTRY}\n`)
+
+    writeFileSync(npmrc, 'registry=https://registry.npmjs.org/')
+    expect(ensureMauworkRegistry(dir)).toBe(true)
+    expect(readFileSync(npmrc, 'utf8')).toBe(
+      `registry=https://registry.npmjs.org/\n@mauwork:registry=${MAUWORK_PLUGIN_REGISTRY}\n`,
+    )
+
+    writeFileSync(npmrc, '@mauwork:registry=https://mirror.example/\n')
+    expect(ensureMauworkRegistry(dir)).toBe(false)
+    expect(readFileSync(npmrc, 'utf8')).toBe('@mauwork:registry=https://mirror.example/\n')
+  })
 })
 
 describe('manifest round-trip', () => {
@@ -288,6 +309,16 @@ describe('resolveBundleDir', () => {
 })
 
 describe('loadProfile', () => {
+  it('backfills the @mauwork registry line into an existing profile that lacks one', () => {
+    const anchor = stageInstallation({})
+    const home = tmp()
+    const dir = resolveProfileDir('demo', home)
+    initProfile(dir, [])
+    rmSync(join(dir, '.npmrc'))
+    loadProfile('t', 'demo', anchor, home)
+    expect(readFileSync(join(dir, '.npmrc'), 'utf8')).toBe(`@mauwork:registry=${MAUWORK_PLUGIN_REGISTRY}\n`)
+  })
+
   it('loads an explicitly owned profile directory outside CLI discovery', () => {
     const anchor = stageInstallation({ 'bundle-a': { patch: '[]\n' } })
     const dir = join(tmp(), 'managed', 'desktop')

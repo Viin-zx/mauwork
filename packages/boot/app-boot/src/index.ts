@@ -64,6 +64,8 @@ export {
   bundlePatchFiles,
   bundlePatchPaths,
   initProfile,
+  ensureMauworkRegistry,
+  MAUWORK_PLUGIN_REGISTRY,
   removeLinkProjections,
   loadProfile,
   loadProfileDirectory,

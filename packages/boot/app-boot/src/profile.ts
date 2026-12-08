@@ -38,6 +38,27 @@ import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
 /** Directory under the Harness home holding every profile. */
 export const PROFILES_DIR = 'profiles'
 
+/** Registry serving `@mauwork` plugin versions and tarballs from the public download bucket, like an npm registry. */
+export const MAUWORK_PLUGIN_REGISTRY = 'https://mauwork-dl.zrshuiwu.com/updates/npm/'
+
+/** npmrc key routing only the `@mauwork` scope, so other packages keep the configured registry. */
+const MAUWORK_REGISTRY_KEY = '@mauwork:registry'
+
+/**
+ * Ensure the profile's `.npmrc` resolves `@mauwork` packages through {@link MAUWORK_PLUGIN_REGISTRY}.
+ * The line is appended only when the key is absent, so a value the user set stays; re-running adds nothing.
+ * @param dir - the profile directory from {@link resolveProfileDir}.
+ * @returns whether the line was appended.
+ */
+export function ensureMauworkRegistry(dir: string): boolean {
+  const path = join(dir, '.npmrc')
+  const text = existsSync(path) ? readFileSync(path, 'utf8') : ''
+  if (/^\s*@mauwork:registry\s*=/m.test(text)) return false
+  const separator = text.length > 0 && !text.endsWith('\n') ? '\n' : ''
+  writeFileSync(path, `${text}${separator}${MAUWORK_REGISTRY_KEY}=${MAUWORK_PLUGIN_REGISTRY}\n`)
+  return true
+}
+
 /** The user patch layer inside a profile directory (hot-reloaded on long-lived surfaces). */
 export const PROFILE_PATCH_FILENAME = 'cordis.patch.yml'
 
@@ -191,7 +212,8 @@ autoInstallPeers: false
 /**
  * Initialize a profile directory: manifest, empty user patch layer, and the
  * pnpm settings out-of-tree plugins need. Existing files are never touched,
- * so re-running is a no-op on an initialized profile.
+ * so re-running is a no-op on an initialized profile. The `.npmrc` only gains
+ * the `@mauwork` registry line when that key is absent.
  * @param dir - the profile directory from {@link resolveProfileDir}.
  * @param bundles - the initial `dsh.profile.bundles` layer list.
  */
@@ -214,6 +236,7 @@ export function initProfile(
   if (!existsSync(patchPath)) writeFileSync(patchPath, PROFILE_PATCH_TEMPLATE)
   const workspacePath = join(dir, 'pnpm-workspace.yaml')
   if (!existsSync(workspacePath)) writeFileSync(workspacePath, PROFILE_PNPM_WORKSPACE)
+  ensureMauworkRegistry(dir)
 }
 
 /** Directory where the link backend of the dsh 0.1.5 releases projected bundle-carried packages into a profile. */
@@ -740,6 +763,8 @@ export function loadProfile(
     initProfile(dir, template.bundles)
   }
   removeLinkProjections(dir)
+  // Backfill only: a read-only profile still boots, and every pnpm operation retries this before running.
+  try { ensureMauworkRegistry(dir) } catch (error) { void error }
   normalizeShippedProfile(name, dir, readProfileManifest(binName, dir))
   return loadProfileDirectory(binName, dir, installAnchor, options)
 }
