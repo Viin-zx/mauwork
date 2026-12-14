@@ -1,7 +1,7 @@
 /** Account & balance settings section backed by the mioagent account service. */
 import { useCallback, useEffect, useState } from 'react'
-import { Button, IconUserOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, IconUserOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MioQuotaView, MioSubscriptionsView } from '@deepseek-ai/dsh-mio-account/types'
 import type { MioAccountInjected } from './operations.ts'
 import { accountMessage } from './operations.ts'
@@ -60,10 +60,16 @@ export function AccountSection({
     void load().finally(() => { setLoading(false) })
   }, [load])
 
-  const refresh = async (): Promise<void> => {
+  const refresh = useCallback(async (): Promise<void> => {
     setRefreshing(true)
     try { await load() } finally { setRefreshing(false) }
-  }
+  }, [load])
+  const handleRefresh = useCallback((): void => { void refresh() }, [refresh])
+  const openPassword = useCallback((): void => { setPasswordOpen(true) }, [])
+  const openPlans = useCallback((): void => { setPlansOpen(true) }, [])
+  const closePassword = useCallback((): void => { setPasswordOpen(false) }, [])
+  const closePlans = useCallback((): void => { setPlansOpen(false) }, [])
+  const handlePurchased = useCallback(async (): Promise<void> => { await load() }, [load])
 
   if (user === null) return null
 
@@ -88,7 +94,7 @@ export function AccountSection({
                 <div className={css.meta}>{user.maskedPhone}</div>
               </div>
             </div>
-            <Button variant="outline" size="sm" disabled={refreshing} onClick={() => { void refresh() }}>
+            <Button variant="outline" size="sm" disabled={refreshing} onClick={handleRefresh}>
               {t('refresh')}
             </Button>
           </header>
@@ -104,7 +110,7 @@ export function AccountSection({
           </dl>
           {error !== '' && <p className={css.error} role="alert">{error}</p>}
           <div className={css.actions}>
-            <Button variant="outline" size="sm" onClick={() => { setPasswordOpen(true) }}>
+            <Button variant="outline" size="sm" onClick={openPassword}>
               {t('changePassword')}
             </Button>
           </div>
@@ -113,7 +119,7 @@ export function AccountSection({
         <section className={css.card} data-testid="mio-account-plan">
           <header className={css.cardHeader}>
             <h2 className={css.title}>{t('planSection')}</h2>
-            <Button variant="primary" size="sm" onClick={() => { setPlansOpen(true) }}>
+            <Button variant="primary" size="sm" onClick={openPlans}>
               {t('upgradePlan')}
             </Button>
           </header>
@@ -143,10 +149,10 @@ export function AccountSection({
         </section>
       </>}
 
-    <ResetPasswordDialog open={passwordOpen} onClose={() => { setPasswordOpen(false) }} mode="change"
+    <ResetPasswordDialog open={passwordOpen} onClose={closePassword} mode="change"
       maskedPhone={user.maskedPhone} sendSmsCode={sendSmsCode} resetPassword={resetPassword} t={t}
       onSuccess={close} />
-    <PlansDialog open={plansOpen} onClose={() => { setPlansOpen(false) }} onPurchased={async () => { await load() }}
+    <PlansDialog open={plansOpen} onClose={closePlans} onPurchased={handlePurchased}
       getPlans={getPlans} getAgreements={getAgreements} purchasePlan={purchasePlan} getOrder={getOrder} t={t} />
   </div>
 }

@@ -1,5 +1,5 @@
 /** Mioagent login copy, owned by the login surface. */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** English login dictionary. */
 export const en = {
@@ -97,7 +97,7 @@ export const en = {
 /** Login locale keys. */
 export type MioAccountKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { mioAccount: MioAccountKey }
 }
 

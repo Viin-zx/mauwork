@@ -266,7 +266,8 @@ describe('route publication', () => {
     expect(deepseek.reasoning?.defaultEffort).toBe('high')
     const glm = await adapter.resolveModel('mio', 'glm-5.3')
     expect(glm.reasoning?.efforts.map(effort => effort.id)).toEqual(['off', 'low', 'high', 'max'])
-    expect(glm.reasoning?.defaultEffort).toBeUndefined()
+    // No declared default: a request that names none runs with reasoning omitted, which the seam calls `off`.
+    expect(glm.reasoning?.defaultEffort).toBe('off')
     expect((await adapter.resolveModel('mio', 'plain-chat')).reasoning).toBeUndefined()
     // A default outside the model's ladder is dropped; the selector keeps the provider default.
     expect((await adapter.resolveModel('mio', 'stale-default')).reasoning?.defaultEffort).toBeUndefined()

@@ -1,7 +1,7 @@
 /** Reconnect-safe login state shared by the gate and the account launcher. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MioAccountView } from '@deepseek-ai/dsh-mio-account/types'
 
 /** Client projection of the Host login state. */

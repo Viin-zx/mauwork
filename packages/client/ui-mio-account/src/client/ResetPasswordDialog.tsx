@@ -1,7 +1,7 @@
 /** SMS-authorized password reset dialog. */
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback, useEffect, useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
+import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   MioResetPasswordRequest, MioSmsCode, MioSmsCodeRequest,
 } from '@deepseek-ai/dsh-mio-account/types'
@@ -82,7 +82,7 @@ export function ResetPasswordDialog({
     return () => { clearTimeout(timer) }
   }, [success, onClose])
 
-  const requestCode = async (): Promise<void> => {
+  const requestCode = useCallback(async (): Promise<void> => {
     if (!changing && !PHONE_PATTERN.test(phone)) {
       setError(t('invalidPhone'))
       return
@@ -103,7 +103,7 @@ export function ResetPasswordDialog({
     } finally {
       setSending(false)
     }
-  }
+  }, [changing, phone, sendSmsCode, t])
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
@@ -145,6 +145,20 @@ export function ResetPasswordDialog({
     }
   }
 
+  const handlePhoneChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    if (!changing) setPhone(event.target.value)
+  }, [changing])
+  const handleCodeChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setCode(event.target.value)
+  }, [])
+  const handleRequestCode = useCallback((): void => { void requestCode() }, [requestCode])
+  const handleNewPasswordChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setNewPassword(event.target.value)
+  }, [])
+  const handleConfirmChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setConfirmPassword(event.target.value)
+  }, [])
+
   return <Modal open={open} title={title} description={description}
     closeLabel={t('close')} onClose={onClose}>
     <form className={css.form} data-testid="mio-reset-form" onSubmit={(event) => { void submit(event) }} noValidate>
@@ -153,7 +167,7 @@ export function ResetPasswordDialog({
         <Input id="mio-reset-phone" type="tel" inputMode="numeric" autoComplete="tel" maxLength={11}
           placeholder={changing ? '' : t('phonePlaceholder')}
           value={changing ? maskedPhone : phone} disabled={changing}
-          onChange={(event) => { if (!changing) setPhone(event.target.value) }} />
+          onChange={handlePhoneChange} />
       </div>
       <div className={css.field}>
         <label className={css.label} htmlFor="mio-reset-code">{t('code')}</label>
@@ -161,10 +175,10 @@ export function ResetPasswordDialog({
           <span className={css.codeInput}>
             <Input id="mio-reset-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
               placeholder={t('codePlaceholder')} value={code}
-              onChange={(event) => { setCode(event.target.value) }} />
+              onChange={handleCodeChange} />
           </span>
           <Button type="button" variant="outline" size="sm" disabled={countdown > 0 || sending}
-            onClick={() => { void requestCode() }}>
+            onClick={handleRequestCode}>
             {countdown > 0 ? `${countdown}s` : t('getCode')}
           </Button>
         </div>
@@ -173,13 +187,13 @@ export function ResetPasswordDialog({
         <label className={css.label} htmlFor="mio-reset-password">{t('newPassword')}</label>
         <Input id="mio-reset-password" type="password" autoComplete="new-password"
           placeholder={t('newPasswordPlaceholder')} value={newPassword}
-          onChange={(event) => { setNewPassword(event.target.value) }} />
+          onChange={handleNewPasswordChange} />
       </div>
       <div className={css.field}>
         <label className={css.label} htmlFor="mio-reset-confirm">{t('confirmPassword')}</label>
         <Input id="mio-reset-confirm" type="password" autoComplete="new-password"
           placeholder={t('confirmPlaceholder')} value={confirmPassword}
-          onChange={(event) => { setConfirmPassword(event.target.value) }} />
+          onChange={handleConfirmChange} />
       </div>
       {error !== '' && <p className={css.error} role="alert">{error}</p>}
       {success !== '' && <p className={css.success} role="status">{success}</p>}

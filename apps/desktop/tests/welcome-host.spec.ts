@@ -8,7 +8,7 @@ const signedIn: MioAccountView = { status: 'signed-in', user: null }
 
 function transport(options: { locale?: string; theme?: string; state?: MioAccountView; failState?: boolean } = {}) {
   const calls: { method: string; args: Record<string, unknown> }[] = []
-  const send = vi.fn<Parameters<typeof connectDesktopWelcome>[1]>(async (_input, init) => {
+  const send = vi.fn<Parameters<typeof connectDesktopWelcome>[2]>(async (_input, init) => {
     if (init?.method !== 'POST') return new Response('index')
     const { rpcId, method, payload } = JSON.parse(init.body as string) as {
       rpcId: string
@@ -44,44 +44,45 @@ function transport(options: { locale?: string; theme?: string; state?: MioAccoun
   return { send, calls }
 }
 
-const url = 'http://127.0.0.1:19387/?token=fixture'
+const url = 'http://127.0.0.1:19387/'
+const cookie = 'dsh-desktop-session=fixture'
 
 describe('desktop welcome Web operations', () => {
   it('authenticates through Web and reports the stored login state', async () => {
     const host = transport()
-    const backend = await connectDesktopWelcome(url, host.send)
-    expect(host.send).toHaveBeenCalledExactlyOnceWith(url, { credentials: 'include' })
+    const backend = await connectDesktopWelcome(url, cookie, host.send)
+    expect(host.send).toHaveBeenCalledExactlyOnceWith(url, { headers: { cookie } })
     expect(await backend.analyticsEnabled()).toBe(true)
     expect(await backend.read()).toEqual({ loggedIn: false, localePreference: null, themePreference: 'system' })
     for (const [input, init] of host.send.mock.calls.slice(1)) {
       expect(input).toMatch(/^http:\/\/127\.0\.0\.1:19387\/api\//u)
-      expect(init).toMatchObject({ credentials: 'include', redirect: 'error' })
+      expect(init).toMatchObject({ headers: { cookie }, redirect: 'error' })
     }
   })
 
   it('recognizes a signed-in account and the explicit language preference', async () => {
     const host = transport({ locale: 'zh', state: signedIn })
-    const backend = await connectDesktopWelcome(url, host.send)
+    const backend = await connectDesktopWelcome(url, cookie, host.send)
     expect(await backend.read()).toEqual({ loggedIn: true, localePreference: 'zh', themePreference: 'system' })
     expect(host.calls.map(call => call.method)).toEqual(['mioAccount/getState', 'settings/describe'])
   })
 
   it('reads language without querying the account', async () => {
     const host = transport({ locale: 'zh' })
-    const backend = await connectDesktopWelcome(url, host.send)
+    const backend = await connectDesktopWelcome(url, cookie, host.send)
     expect(await backend.readLocalePreference()).toBe('zh')
     expect(host.calls.map(call => call.method)).toEqual(['settings/describe'])
   })
 
   it('treats an unavailable account Remote as signed out', async () => {
     const host = transport({ failState: true })
-    const backend = await connectDesktopWelcome(url, host.send)
+    const backend = await connectDesktopWelcome(url, cookie, host.send)
     expect(await backend.read()).toEqual({ loggedIn: false, localePreference: null, themePreference: 'system' })
   })
 
   it.each(['light', 'dark', 'system'] as const)('reads the live %s theme preference', async (preference) => {
     const host = transport({ theme: preference })
-    const backend = await connectDesktopWelcome(url, host.send)
+    const backend = await connectDesktopWelcome(url, cookie, host.send)
     expect(await backend.read()).toMatchObject({ themePreference: preference })
   })
 
@@ -89,7 +90,7 @@ describe('desktop welcome Web operations', () => {
     const host = transport({ theme: 'invalid' })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      const backend = await connectDesktopWelcome(url, host.send)
+      const backend = await connectDesktopWelcome(url, cookie, host.send)
       expect(await backend.read()).toMatchObject({ themePreference: 'system' })
       expect(warn).toHaveBeenCalledOnce()
     } finally { warn.mockRestore() }
@@ -97,7 +98,7 @@ describe('desktop welcome Web operations', () => {
 
   it('forwards every mioagent operation to its Remote method', async () => {
     const host = transport()
-    const backend = await connectDesktopWelcome(url, host.send)
+    const backend = await connectDesktopWelcome(url, cookie, host.send)
     const smsRequest = { countryCode: '+86', mobile: '13800138000', scene: 'LOGIN' as const }
     expect(await backend.sendSmsCode(smsRequest)).toEqual({ smsRequestId: 'sms-1', retryAfterSeconds: 60, expiresIn: 300 })
     const smsLogin = { countryCode: '+86', mobile: '13800138000', smsRequestId: 'sms-1', smsCode: '123456' }

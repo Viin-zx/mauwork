@@ -1,7 +1,7 @@
 /** The red dot the Plugins page draws on the market tab while a plugin has an update. */
 
 import { useEffect } from 'react'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { hasUpdates, type MioMarketFace } from './market-store.ts'
 import css from './MarketUpdateDot.module.css'
 

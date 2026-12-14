@@ -100,8 +100,9 @@ describe('viewer brand row', () => {
 
   it('renders the shipped Harness mark at the size the shell asks for', () => {
     const { container } = render(<ViewerBrandMark size={24} />)
-    const mark = container.querySelector('svg')
+    const mark = container.querySelector('img')
     expect(mark).not.toBeNull()
     expect(mark?.getAttribute('width')).toBe('24')
+    expect(mark?.getAttribute('src')).toBe('/favicon.png')
   })
 })

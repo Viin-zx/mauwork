@@ -44,17 +44,20 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Authenticate the native HTTP client through the Web application's launch URL.
+ * Connect the native HTTP client to the Desktop Host; every request sends the
+ * parent-owned `cookie` explicitly and uses no cookie jar.
  * @param authenticatedUrl - URL supplied by the running Desktop Host.
- * @param send - Electron session fetch, retaining the Web authentication cookie.
+ * @param cookie - Desktop-private authentication header for this owned Host.
+ * @param send - Electron session fetch for Host requests.
  * @returns metadata reads and mioagent login operations over standard RPC.
  */
 export async function connectDesktopWelcome(
   authenticatedUrl: string,
+  cookie: string,
   send: (input: string, init?: RequestInit) => Promise<Response>,
 ): Promise<DesktopWelcomeBackend> {
   const origin = new URL(authenticatedUrl).origin
-  const authenticated = await send(authenticatedUrl, { credentials: 'include' })
+  const authenticated = await send(authenticatedUrl, { headers: { cookie } })
   await authenticated.body?.cancel()
   if (!authenticated.ok) throw new Error('desktop welcome: Web authentication failed')
   const invoke = async (
@@ -64,8 +67,8 @@ export async function connectDesktopWelcome(
     const rpcId = randomUUID()
     const method = `${request.namespace}/${request.method}`
     const response = await send(new URL(`/api/${method}`, origin).href, {
-      method: 'POST', credentials: 'include', redirect: 'error', ...(signal === undefined ? {} : { signal }),
-      headers: { 'content-type': 'application/json' },
+      method: 'POST', redirect: 'error', ...(signal === undefined ? {} : { signal }),
+      headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args: request.args } }),
     })
     if (!response.ok) throw new Error('desktop welcome: Web request failed')

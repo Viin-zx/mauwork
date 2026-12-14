@@ -7,7 +7,8 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { assertUsableApiKey, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
+import { normalizeApiKey, type ApiKeyRejection } from '@deepseek-ai/dsh-credentials'
+import { INVALID_CREDENTIAL_CODE, LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 import type {
   AdapterRegistrationHandle, GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo,
   PreparedAdapterCall, StreamChunk,
@@ -37,6 +38,26 @@ export interface MioAdapterOptions {
   readonly provisioningRetryMs: number
   /** Notified with the published chat models and the backend-declared default after one route refresh. */
   readonly onModelsPublished?: (models: readonly { readonly id: string }[], defaultModelId: string | undefined) => void
+}
+
+/** Diagnostic for each rejected key defect; the key itself never enters the text. */
+const KEY_DEFECTS: Record<ApiKeyRejection, string> = {
+  empty: 'is blank; set the mioagent model configuration to the raw key (the web Models page writes it)',
+  illegalCharacters: 'contains characters no HTTP header can carry; set the mioagent model configuration to the raw key alone',
+}
+
+/**
+ * Accept the account's model key, or refuse it before a request header is built.
+ * @param raw - the key resolved from the mioagent model configuration.
+ * @returns the trimmed, usable key.
+ */
+function usableModelKey(raw: string): string {
+  const checked = normalizeApiKey(raw)
+  if (checked.ok) return checked.value
+  throw new LlmError(
+    `llm-mio: the API key resolved from the mioagent model configuration ${KEY_DEFECTS[checked.reason]}`,
+    INVALID_CREDENTIAL_CODE,
+  )
 }
 
 /** One catalog entry projected into the pi-ai model vocabulary. */
@@ -210,7 +231,7 @@ export class MioAdapter extends PiAiAdapter {
   /** Resolve the current model key for one request, refusing a malformed value. */
   private async modelKey(): Promise<string> {
     const access = await this.options.account.getModelAccess()
-    return assertUsableApiKey(access.apiKey, 'llm-mio', 'the mioagent model configuration')
+    return usableModelKey(access.apiKey)
   }
 
   /** Read the account and rebuild the route profile from backend facts. */

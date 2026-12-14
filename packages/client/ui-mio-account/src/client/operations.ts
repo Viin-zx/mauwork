@@ -1,6 +1,6 @@
 /** Account calls shared by the login form, the reset dialog, and the launcher. */
 import type { Context } from '@deepseek-ai/cordis'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   MioAccountView, MioAgreement, MioOrderStatus, MioPasswordLoginRequest, MioPlan, MioPurchaseRequest,
   MioPurchaseResult, MioQuotaView, MioResetPasswordRequest, MioSmsCode, MioSmsCodeRequest,

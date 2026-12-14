@@ -1,7 +1,7 @@
 /** Plan picker, payment channel choice, QR payment, and order polling. */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toDataURL } from 'qrcode/lib/browser.js'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   MioAgreement, MioOrderStatus, MioPlan, MioPurchaseRequest, MioPurchaseResult,
 } from '@deepseek-ai/dsh-mio-account/types'
@@ -83,11 +83,11 @@ export function PlansDialog({
   const [qr, setQr] = useState('')
   const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
 
-  function stopPolling(): void {
+  const stopPolling = useCallback((): void => {
     if (timer.current === undefined) return
     clearInterval(timer.current)
     timer.current = undefined
-  }
+  }, [])
 
   useEffect(() => {
     if (!open) {
@@ -116,17 +116,17 @@ export function PlansDialog({
       setLoading(false)
     })
     return () => { stopPolling() }
-  }, [open, getPlans, getAgreements, t])
+  }, [open, getPlans, getAgreements, t, stopPolling])
 
-  const finish = async (): Promise<void> => {
+  const finish = useCallback(async (): Promise<void> => {
     stopPolling()
     clearPurchaseIntent()
     setPhase('paid')
     setMessage(t('paySuccess'))
     await onPurchased()
-  }
+  }, [stopPolling, onPurchased, t])
 
-  const poll = async (currentOrderNo: string): Promise<void> => {
+  const poll = useCallback(async (currentOrderNo: string): Promise<void> => {
     const order = await getOrder(currentOrderNo).catch((_failure: unknown) => undefined)
     if (order === undefined) return
     if (order.paymentStatus.toUpperCase() === 'PAID') {
@@ -139,15 +139,15 @@ export function PlansDialog({
       setPhase('expired')
       setMessage(t('payExpired'))
     }
-  }
+  }, [getOrder, finish, stopPolling, t])
 
-  const startPolling = (currentOrderNo: string): void => {
+  const startPolling = useCallback((currentOrderNo: string): void => {
     stopPolling()
     void poll(currentOrderNo)
     timer.current = setInterval(() => { void poll(currentOrderNo) }, POLL_INTERVAL_MS)
-  }
+  }, [poll, stopPolling])
 
-  const buy = async (): Promise<void> => {
+  const buy = useCallback(async (): Promise<void> => {
     if (selected === null || phase === 'creating' || phase === 'paying') return
     if (agreement !== undefined && !agreed) {
       setMessage(t('agreementRequired'))
@@ -189,16 +189,18 @@ export function PlansDialog({
       setPhase('failed')
       setMessage(accountMessage(failure, t('payFailed')))
     }
-  }
+  }, [selected, phase, agreement, agreed, purchasePlan, channel, finish, t, startPolling])
 
-  const close = (): void => {
+  const close = useCallback((): void => {
     stopPolling()
     onClose()
-  }
-  const cancel = (): void => {
+  }, [stopPolling, onClose])
+  const cancel = useCallback((): void => {
     clearPurchaseIntent()
     close()
-  }
+  }, [close])
+  const handleBuy = useCallback((): void => { void buy() }, [buy])
+  const closeAgreement = useCallback((): void => { setAgreementOpen(false) }, [])
   const chooseChannel = (next: string): void => {
     if (next === channel) return
     // The backend replays the order created for a stored request id, so another
@@ -255,7 +257,7 @@ export function PlansDialog({
             <Button variant="outline" onClick={cancel}>{t('cancel')}</Button>
             <Button variant="primary"
               disabled={selected === null || loading || phase === 'creating' || (agreement !== undefined && !agreed)}
-              onClick={() => { void buy() }}>
+              onClick={handleBuy}>
               {phase === 'creating' ? t('purchasing') : t('purchase')}
             </Button>
           </div>
@@ -276,7 +278,7 @@ export function PlansDialog({
       </div>
     </Modal>
     <Modal open={agreementOpen} title={t('subscriptionAgreement')} closeLabel={t('close')}
-      onClose={() => { setAgreementOpen(false) }}>
+      onClose={closeAgreement}>
       {agreement === undefined
         ? <p className={css.empty}>{t('agreementUnavailable')}</p>
         : <div className={css.agreementBody} dangerouslySetInnerHTML={{ __html: agreement.content }} />}

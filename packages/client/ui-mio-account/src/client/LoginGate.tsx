@@ -1,7 +1,7 @@
 /** Full-screen login gate shown until a mioagent session exists. */
 import { useEffect, useRef } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { FishLogo, IconLoadingOutlineRegular, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { FishLogo, IconLoadingOutlineRegular, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { LoginForm } from './LoginForm.tsx'
 import type { MioAccountInjected } from './operations.ts'
 import css from './LoginGate.module.css'

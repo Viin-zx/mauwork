@@ -1,7 +1,7 @@
 /** SMS and password login form with agreements and password recovery. */
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback, useEffect, useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
+import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   MioAccountView, MioAgreement, MioPasswordLoginRequest, MioResetPasswordRequest, MioSmsCode,
   MioSmsCodeRequest, MioSmsLoginRequest,
@@ -74,7 +74,7 @@ export function LoginForm({
     setError('')
   }
 
-  const requestCode = async (): Promise<void> => {
+  const requestCode = useCallback(async (): Promise<void> => {
     if (!PHONE_PATTERN.test(phone)) {
       setError(t('invalidPhone'))
       return
@@ -90,7 +90,20 @@ export function LoginForm({
     } finally {
       setSending(false)
     }
-  }
+  }, [phone, sendSmsCode, t])
+
+  const handlePhoneChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setPhone(event.target.value)
+  }, [])
+  const handleCodeChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setCode(event.target.value)
+  }, [])
+  const handlePasswordChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setPassword(event.target.value)
+  }, [])
+  const handleRequestCode = useCallback((): void => { void requestCode() }, [requestCode])
+  const closeAgreement = useCallback((): void => { setAgreementType(null) }, [])
+  const closeReset = useCallback((): void => { setResetOpen(false) }, [])
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
@@ -149,7 +162,7 @@ export function LoginForm({
         <label className={css.label} htmlFor="mio-login-phone">{t('phone')}</label>
         <Input id="mio-login-phone" data-testid="mio-login-phone" type="tel" inputMode="numeric"
           autoComplete="tel" maxLength={11} placeholder={t('phonePlaceholder')} value={phone}
-          onChange={(event) => { setPhone(event.target.value) }} />
+          onChange={handlePhoneChange} />
       </div>
       {mode === 'sms' ? <div className={css.field}>
         <label className={css.label} htmlFor="mio-login-code">{t('code')}</label>
@@ -157,10 +170,10 @@ export function LoginForm({
           <span className={css.codeInput}>
             <Input id="mio-login-code" data-testid="mio-login-code" inputMode="numeric"
               autoComplete="one-time-code" maxLength={6} placeholder={t('codePlaceholder')} value={code}
-              onChange={(event) => { setCode(event.target.value) }} />
+              onChange={handleCodeChange} />
           </span>
           <Button type="button" variant="outline" size="sm" disabled={countdown > 0 || sending}
-            data-testid="mio-login-code-send" onClick={() => { void requestCode() }}>
+            data-testid="mio-login-code-send" onClick={handleRequestCode}>
             {countdown > 0 ? `${countdown}s` : t('getCode')}
           </Button>
         </div>
@@ -168,7 +181,7 @@ export function LoginForm({
         <label className={css.label} htmlFor="mio-login-password">{t('password')}</label>
         <Input id="mio-login-password" data-testid="mio-login-password" type="password"
           autoComplete="current-password" placeholder={t('passwordPlaceholder')} value={password}
-          onChange={(event) => { setPassword(event.target.value) }} />
+          onChange={handlePasswordChange} />
         <div className={css.fieldAction}>
           <button type="button" className={css.link}
             onClick={() => { setResetOpen(true) }}>{t('forgotPassword')}</button>
@@ -194,12 +207,12 @@ export function LoginForm({
     </form>
     <Modal open={agreementType !== null}
       title={agreementType === 'PRIVACY' ? t('privacyAgreement') : t('userAgreement')}
-      closeLabel={t('close')} onClose={() => { setAgreementType(null) }}>
+      closeLabel={t('close')} onClose={closeAgreement}>
       {agreement === undefined
         ? <p className={css.agreementEmpty}>{t('agreementUnavailable')}</p>
         : <div className={css.agreementBody} dangerouslySetInnerHTML={{ __html: agreement.content }} />}
     </Modal>
-    <ResetPasswordDialog open={resetOpen} onClose={() => { setResetOpen(false) }} t={t}
+    <ResetPasswordDialog open={resetOpen} onClose={closeReset} t={t}
       sendSmsCode={sendSmsCode} resetPassword={resetPassword} />
   </>
 }

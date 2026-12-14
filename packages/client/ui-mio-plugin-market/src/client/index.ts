@@ -17,7 +17,7 @@ import { en, zh, type MioPluginMarketKey } from './locales.ts'
 export type { MioMarketFace, MioMarketState } from './market-store.ts'
 export type { MioPluginMarketKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Plugin market tab copy. */
     mioPluginMarket: MioPluginMarketKey
