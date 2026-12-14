@@ -61,6 +61,7 @@ import { desktopUpdateErrorSummary, presentDesktopUpdate } from './update-presen
 import { desktopErrorState } from './startup-error.ts'
 import { readDesktopLoginShellEnvironment, resolveDesktopLoginShellConfig } from './login-shell-environment.ts'
 import { DesktopMandatoryUpdatePolicy, resolveDesktopPolicyConfig, type DesktopPolicyState } from './mandatory-update-policy.ts'
+import { MANDATORY_IPC } from './mandatory-update-ipc.ts'
 import { desktopClientMetadata, desktopClientVersion } from './client-metadata.ts'
 import { DesktopMandatoryUpdateWindow } from './mandatory-update-window.ts'
 import { DesktopPolicyTestAuth } from './policy-test-auth.ts'
@@ -1639,6 +1640,12 @@ async function main(): Promise<void> {
     void mandatoryPolicy.check('launch').then((state) => {
       if (app.isPackaged && state.error === 'authentication-required' && !isQuitting()) queuePolicyAuthentication()
     }).catch((error: unknown) => { console.error(error) })
+  } else if (process.platform === 'win32') {
+    // The Windows app preload polls the policy at page load; without a configured policy
+    // there is no mandatory-update window to answer it.
+    const policy: DesktopPolicyState = { blocking: false, checking: false }
+    ipcMain.handle(MANDATORY_IPC.status, () => ({ locale, policy, update: updates.state, deferred: false }))
+    app.once('will-quit', () => { ipcMain.removeHandler(MANDATORY_IPC.status) })
   }
   automaticCheck()
   await reconcileBackend().catch(() => undefined)

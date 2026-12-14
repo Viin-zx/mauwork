@@ -749,6 +749,12 @@ describe('desktop main startup', () => {
     expect(harness.updateDownload).not.toHaveBeenCalled()
   })
 
+  it('answers the Windows policy poll without a configured policy', async () => {
+    await readyForUpdate()
+    expect(harness.handlers.get(MANDATORY_IPC.status)!({ senderFrame: { url: 'dsh-app://app/index.html' } }))
+      .toMatchObject({ policy: { blocking: false, checking: false }, deferred: false })
+  })
+
   it('checks mandatory policy immediately after a successful channel switch', async () => {
     harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
     const checked = Promise.withResolvers<undefined>()
