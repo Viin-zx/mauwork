@@ -1,5 +1,5 @@
 /** Desktop welcome presentation using mioagent SMS/password login. */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type {
   MioAccountView, MioAgreement, MioPasswordLoginRequest, MioResetPasswordRequest, MioSmsCode,
@@ -48,6 +48,7 @@ export function Welcome({ api }: { api: WelcomeApi }) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [agreed, setAgreed] = useState(false)
+  const [agreementPromptOpen, setAgreementPromptOpen] = useState(false)
   const [agreements, setAgreements] = useState<readonly MioAgreement[]>([])
   const [agreementType, setAgreementType] = useState<AgreementType | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
@@ -94,17 +95,8 @@ export function Welcome({ api }: { api: WelcomeApi }) {
     }
   }
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault()
+  const startLogin = async (): Promise<void> => {
     if (submitting) return
-    if (!PHONE_PATTERN.test(phone)) {
-      setError(m.invalidPhone ?? 'Please enter a valid phone number')
-      return
-    }
-    if (!agreed) {
-      setError(m.errorNotAgreed ?? 'Please agree to the terms')
-      return
-    }
     if (mode === 'sms' && code === '') {
       setError(m.errorCodeRequire ?? 'Please enter the verification code')
       return
@@ -135,19 +127,48 @@ export function Welcome({ api }: { api: WelcomeApi }) {
     }
   }
 
+  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    if (submitting) return
+    if (!PHONE_PATTERN.test(phone)) {
+      setError(m.invalidPhone ?? 'Please enter a valid phone number')
+      return
+    }
+    if (!agreed) {
+      setError('')
+      setAgreementPromptOpen(true)
+      return
+    }
+    await startLogin()
+  }
+
+  const confirmAgreement = (): void => {
+    setAgreed(true)
+    setAgreementPromptOpen(false)
+    void startLogin()
+  }
+  const dismissAgreementPrompt = (): void => {
+    setAgreementPromptOpen(false)
+  }
+
   useEffect(() => {
     if (!resetSuccess) return
     const timer = setTimeout(() => { setResetSuccess(false) }, 3000)
     return () => { clearTimeout(timer) }
   }, [resetSuccess])
 
-  const handleResetPassword = async (request: MioResetPasswordRequest): Promise<void> => {
+  const handleResetPassword = useCallback(async (request: MioResetPasswordRequest): Promise<void> => {
     await api.resetPassword(request)
     setResetOpen(false)
     setResetSuccess(true)
     setMode('password')
     setPassword('')
-  }
+  }, [api])
+  const sendResetCode = useCallback(
+    (request: MioSmsCodeRequest): Promise<MioSmsCode> => api.sendSmsCode(request),
+    [api],
+  )
+  const closeReset = useCallback((): void => { setResetOpen(false) }, [])
 
   const agreement = agreementType === null
     ? undefined
@@ -226,8 +247,8 @@ export function Welcome({ api }: { api: WelcomeApi }) {
           </form>}
       </div>
     </main>
-    {resetOpen && <ResetPasswordDialog open={resetOpen} onClose={() => { setResetOpen(false) }}
-      onReset={handleResetPassword} sendSmsCode={req => api.sendSmsCode(req)} t={m} />}
+    {resetOpen && <ResetPasswordDialog open={resetOpen} onClose={closeReset}
+      onReset={handleResetPassword} sendSmsCode={sendResetCode} t={m} />}
     {agreementType !== null && <div className={css.modal} onClick={() => { setAgreementType(null) }}>
       <div className={css.modalContent} onClick={(e) => { e.stopPropagation() }}>
         <h2>{agreementType === 'PRIVACY' ? m.privacyAgreement : m.userAgreement}</h2>
@@ -235,6 +256,17 @@ export function Welcome({ api }: { api: WelcomeApi }) {
           ? <p>{m.agreementUnavailable}</p>
           : <div className={css.agreementBody} dangerouslySetInnerHTML={{ __html: agreement.content }} />}
         <button type="button" className={css.modalClose} onClick={() => { setAgreementType(null) }}>{m.close}</button>
+      </div>
+    </div>}
+    {agreementPromptOpen && <div className={css.modal} onClick={dismissAgreementPrompt}>
+      <div className={css.modalContent} onClick={(e) => { e.stopPropagation() }}>
+        <h2>{m.agreementConfirmTitle}</h2>
+        <p className={css.modalText}>{m.agreementConfirmMessage}</p>
+        <div className={css.actions}>
+          <button type="button" className={css.secondary} onClick={dismissAgreementPrompt}>{m.cancel}</button>
+          <button type="button" className={css.primary} data-testid="mio-login-agree-confirm"
+            onClick={confirmAgreement}>{m.agreementConfirmAction}</button>
+        </div>
       </div>
     </div>}
   </>

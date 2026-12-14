@@ -248,6 +248,13 @@
   font-weight: 600;
 }
 
+.modalText {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .agreementBody {
   max-height: 60vh;
   overflow: auto;

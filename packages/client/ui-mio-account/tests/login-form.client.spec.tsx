@@ -140,7 +140,12 @@ describe('login form', () => {
 
     fillPhone()
     submit()
-    expect(screen.getByRole('alert').textContent).toBe('errorNotAgreed')
+    expect(screen.getByRole('dialog', { name: 'agreementConfirmTitle' })).toBeDefined()
+    expect(loginWithSms).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('checkbox')).toHaveProperty('checked', false)
 
     agree()
     submit()
@@ -149,6 +154,41 @@ describe('login form', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'tabPassword' }))
     submit()
     expect(screen.getByRole('alert').textContent).toBe('errorPasswordRequired')
+    expect(loginWithSms).not.toHaveBeenCalled()
+  })
+
+  it('asks for agreement consent and signs in right after confirming', async () => {
+    const loginWithSms = vi.fn(async () => SIGNED_IN)
+    await mount({ loginWithSms })
+    fillPhone()
+    fireEvent.click(screen.getByRole('button', { name: 'getCode' }))
+    await act(async () => {})
+    fireEvent.change(screen.getByTestId('mio-login-code'), { target: { value: '123456' } })
+
+    submit()
+    expect(screen.getByRole('dialog', { name: 'agreementConfirmTitle' })).toBeDefined()
+    expect(loginWithSms).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'agreementConfirmAction' }))
+    await act(async () => {})
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('checkbox')).toHaveProperty('checked', true)
+    expect(loginWithSms).toHaveBeenCalledExactlyOnceWith({
+      countryCode: '+86', mobile: '13800000000', smsRequestId: 'sms-1', smsCode: '123456',
+    })
+  })
+
+  it('keeps the login blocked when the agreement prompt is dismissed', async () => {
+    const loginWithSms = vi.fn(async () => SIGNED_IN)
+    await mount({ loginWithSms })
+    fillPhone()
+    fireEvent.change(screen.getByTestId('mio-login-code'), { target: { value: '123456' } })
+    submit()
+    fireEvent.click(screen.getByRole('button', { name: 'cancel' }))
+    await act(async () => {})
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('checkbox')).toHaveProperty('checked', false)
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(loginWithSms).not.toHaveBeenCalled()
   })
 

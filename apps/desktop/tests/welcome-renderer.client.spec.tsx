@@ -110,13 +110,37 @@ describe('desktop welcome login presentation', () => {
     expect(api.sendSmsCode).not.toHaveBeenCalled()
   })
 
-  it('requires the agreement before submitting a login', async () => {
+  it('asks for agreement consent and signs in right after confirming', async () => {
     const api = await mount()
     await screen.findByTestId('mio-login-form')
     fireEvent.change(screen.getByTestId('mio-login-phone'), { target: { value: '13800138000' } })
     fireEvent.change(screen.getByTestId('mio-login-code'), { target: { value: '123456' } })
     fireEvent.submit(screen.getByTestId('mio-login-form'))
-    await waitFor(() => { expect(screen.getByTestId('mio-login-error').textContent).toBe(api.messages.errorNotAgreed) })
+    expect(screen.getByRole('heading', { name: api.messages.agreementConfirmTitle })).not.toBeNull()
+    expect(screen.queryByTestId('mio-login-error')).toBeNull()
+    expect(screen.getByTestId<HTMLInputElement>('mio-login-agree').checked).toBe(false)
+    expect(api.loginWithSms).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('mio-login-agree-confirm'))
+    await waitFor(() => {
+      expect(api.loginWithSms).toHaveBeenCalledExactlyOnceWith({
+        countryCode: '+86', mobile: '13800138000', smsRequestId: '', smsCode: '123456',
+      })
+    })
+    expect(screen.queryByRole('heading', { name: api.messages.agreementConfirmTitle })).toBeNull()
+    expect(screen.getByTestId<HTMLInputElement>('mio-login-agree').checked).toBe(true)
+  })
+
+  it('keeps the login blocked when the agreement prompt is dismissed', async () => {
+    const api = await mount()
+    await screen.findByTestId('mio-login-form')
+    fireEvent.change(screen.getByTestId('mio-login-phone'), { target: { value: '13800138000' } })
+    fireEvent.change(screen.getByTestId('mio-login-code'), { target: { value: '123456' } })
+    fireEvent.submit(screen.getByTestId('mio-login-form'))
+    fireEvent.click(screen.getByRole('button', { name: api.messages.cancel }))
+    expect(screen.queryByRole('heading', { name: api.messages.agreementConfirmTitle })).toBeNull()
+    expect(screen.getByTestId<HTMLInputElement>('mio-login-agree').checked).toBe(false)
+    expect(screen.queryByTestId('mio-login-error')).toBeNull()
     expect(api.loginWithSms).not.toHaveBeenCalled()
   })
 

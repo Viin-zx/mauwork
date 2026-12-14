@@ -47,6 +47,7 @@ export function LoginForm({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [agreed, setAgreed] = useState(false)
+  const [agreementPromptOpen, setAgreementPromptOpen] = useState(false)
   const [agreements, setAgreements] = useState<readonly MioAgreement[]>([])
   const [agreementType, setAgreementType] = useState<AgreementType | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
@@ -105,17 +106,8 @@ export function LoginForm({
   const closeAgreement = useCallback((): void => { setAgreementType(null) }, [])
   const closeReset = useCallback((): void => { setResetOpen(false) }, [])
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault()
+  const startLogin = useCallback(async (): Promise<void> => {
     if (submitting) return
-    if (!PHONE_PATTERN.test(phone)) {
-      setError(t('invalidPhone'))
-      return
-    }
-    if (!agreed) {
-      setError(t('errorNotAgreed'))
-      return
-    }
     if (mode === 'sms' && code === '') {
       setError(t('errorCodeRequired'))
       return
@@ -143,14 +135,38 @@ export function LoginForm({
     } finally {
       setSubmitting(false)
     }
+  }, [submitting, mode, code, password, phone, smsRequestId, loginWithSms, loginWithPassword, t])
+
+  const submit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault()
+    if (submitting) return
+    if (!PHONE_PATTERN.test(phone)) {
+      setError(t('invalidPhone'))
+      return
+    }
+    if (!agreed) {
+      setError('')
+      setAgreementPromptOpen(true)
+      return
+    }
+    void startLogin()
   }
+
+  const confirmAgreement = useCallback((): void => {
+    setAgreed(true)
+    setAgreementPromptOpen(false)
+    void startLogin()
+  }, [startLogin])
+  const dismissAgreementPrompt = useCallback((): void => {
+    setAgreementPromptOpen(false)
+  }, [])
 
   const agreement = agreementType === null
     ? undefined
     : agreements.find(item => item.agreementType === agreementType)
 
   return <>
-    <form className={css.card} data-testid="mio-login-form" onSubmit={(event) => { void submit(event) }} noValidate>
+    <form className={css.card} data-testid="mio-login-form" onSubmit={submit} noValidate>
       {expired && <p className={css.expired} role="status">{t('sessionExpired')}</p>}
       <div className={css.tabs} role="tablist" aria-label={t('title')}>
         <button type="button" role="tab" aria-selected={mode === 'sms'} data-active={mode === 'sms'}
@@ -212,6 +228,16 @@ export function LoginForm({
         ? <p className={css.agreementEmpty}>{t('agreementUnavailable')}</p>
         : <div className={css.agreementBody} dangerouslySetInnerHTML={{ __html: agreement.content }} />}
     </Modal>
+    <Modal open={agreementPromptOpen}
+      title={t('agreementConfirmTitle')}
+      description={t('agreementConfirmMessage')}
+      closeLabel={t('close')} onClose={dismissAgreementPrompt}
+      footer={<>
+        <Button variant="outline" onClick={dismissAgreementPrompt}>{t('cancel')}</Button>
+        <Button variant="primary" data-testid="mio-login-agree-confirm" onClick={confirmAgreement}>
+          {t('agreementConfirmAction')}
+        </Button>
+      </>} />
     <ResetPasswordDialog open={resetOpen} onClose={closeReset} t={t}
       sendSmsCode={sendSmsCode} resetPassword={resetPassword} />
   </>
