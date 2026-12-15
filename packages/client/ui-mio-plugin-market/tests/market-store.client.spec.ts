@@ -60,13 +60,15 @@ async function loaded(
 
 describe('mio plugin market store', () => {
   it('publishes the catalog with installed versions and the registry version', async () => {
-    const { controller } = fixture(
+    const { ctx, controller } = fixture(
       { ok: true, value: [LISTING] },
       { ok: true, value: [{ name: PACKAGE, installed: true, version: '1.0.0' }, { name: 'other', installed: false }] },
     )
     controller.face().ensure()
     await vi.waitFor(() => { expect(controller.store.getSnapshot().status).toBe('ready') })
     await vi.waitFor(() => { expect(controller.store.getSnapshot().latestVersions[PACKAGE]).toBe('2.0.0') })
+    // The Remote requires every declared business argument, so the optional options object is passed explicitly.
+    expect(ctx.remote.pluginManager.listBundles).toHaveBeenCalledWith({})
     expect(controller.store.getSnapshot()).toMatchObject({
       items: [LISTING], installed: [PACKAGE], installedVersions: { [PACKAGE]: '1.0.0' }, error: '',
     })
@@ -132,6 +134,7 @@ describe('mio plugin market store', () => {
     ctx.remote.pluginManager.listBundles.mockResolvedValue({ ok: true, value: [] })
     controller.refreshInstalled()
     await vi.waitFor(() => { expect(controller.store.getSnapshot().installed).toEqual([]) })
+    expect(ctx.remote.pluginManager.listBundles).toHaveBeenLastCalledWith({})
     expect(ctx.remote.mioAccount.listPlugins).toHaveBeenCalledTimes(1)
   })
 })

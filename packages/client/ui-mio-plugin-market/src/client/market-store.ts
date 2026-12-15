@@ -249,7 +249,7 @@ export class MioMarketController {
     this.patch({ status: 'loading', error: '', updateError: '', updateAllError: null, updateAllRestart: 0 })
     const [plugins, bundles] = await Promise.all([
       this.ctx.remote.mioAccount.listPlugins(),
-      this.ctx.remote.pluginManager.listBundles(),
+      this.ctx.remote.pluginManager.listBundles({}),
     ])
     if (this.disposed || generation !== this.generation) return
     if (!plugins.ok) {
@@ -273,7 +273,7 @@ export class MioMarketController {
 
   private async loadInstalled(): Promise<void> {
     const generation = this.generation
-    const bundles = await this.ctx.remote.pluginManager.listBundles()
+    const bundles = await this.ctx.remote.pluginManager.listBundles({})
     if (this.disposed || generation !== this.generation || !bundles.ok) return
     const installed = installedOf(bundles.value)
     this.patch({ installed: installed.names, installedVersions: installed.versions })
