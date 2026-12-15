@@ -48,6 +48,9 @@ permissions:
 env:
   # One fixed test feed keeps every tag on the same OSS update path.
   FEED_RELEASE_ID: 0123456789abcdef0123456789abcdef
+  # Installed builds poll nightly.yml from that feed, and electron-builder names the
+  # metadata after this channel; the publish step reads the same value.
+  DSH_DESKTOP_UPDATE_CHANNEL: nightly
   # Released tags carry the product brand; local packaging keeps the build marker.
   DSH_BUILD_CLIENT_PROFILE: official
 
@@ -324,9 +327,12 @@ jobs:
           installer = only(windows, '.exe')
           dmg_arm64 = only(macos_arm64, '.dmg')
           dmg_x64 = only(macos_x64, '.dmg')
-          metadata = next((windows / name for name in ('nightly.yml', 'latest.yml') if (windows / name).is_file()), None)
-          if metadata is None:
-              raise SystemExit('no update metadata was produced for the Windows build')
+          channel = os.environ.get('DSH_DESKTOP_UPDATE_CHANNEL', '').strip()
+          if not channel:
+              raise SystemExit('DSH_DESKTOP_UPDATE_CHANNEL is not set')
+          metadata = windows / f'{channel}.yml'
+          if not metadata.is_file():
+              raise SystemExit(f'no {channel}.yml update metadata was produced for the Windows build')
 
           # Windows updater feed: payload first, metadata last.
           for path in [installer, *sorted(windows.glob('*.blockmap'))]:
