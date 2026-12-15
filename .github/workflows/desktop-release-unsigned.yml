@@ -94,6 +94,9 @@ jobs:
       MAUWORK_UPDATE_ORIGIN: ${{ vars.MAUWORK_UPDATE_ORIGIN || 'https://mioagent.dev.zrshuiwu.com' }}
       MAUWORK_DOWNLOAD_ORIGIN: ${{ vars.MAUWORK_DOWNLOAD_ORIGIN || 'https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com' }}
       BUILD_VERSION: ${{ needs.version.outputs.build }}
+      # The updater opt-in is a build-mode flag, not a deployment value; the dotenv
+      # validator accepts it only for preset builds, so pass it through the environment.
+      DSH_DESKTOP_UNSIGNED_UPDATE: '1'
     outputs:
       sha: ${{ steps.checkout.outputs.commit }}
     steps:
@@ -120,7 +123,6 @@ jobs:
             'DSH_DESKTOP_AUTO_UPDATE_ENV=test'
             "DOWNLOAD_TEST_ORIGIN=$env:MAUWORK_DOWNLOAD_ORIGIN"
             "DOWNLOAD_TEST_RELEASE_ID=$env:FEED_RELEASE_ID"
-            'DSH_DESKTOP_UNSIGNED_UPDATE=1'
             "DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN=$origin"
             "DSH_DESKTOP_MANDATORY_UPDATE_CONFIG='$config'"
           )
