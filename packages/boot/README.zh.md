@@ -29,6 +29,7 @@ boot 组负责启动 profile 应用并管理其已安装组合。`app-boot` 解�
 | [`plugin-manager`](plugin-manager/README.zh.md) | 通过共享 CLI 操作管理当前 profile 插件与组合包 | `pluginManager` |
 | [`plugin-market`](plugin-market/README.zh.md) | 读取用户配置的插件索引，供发现页和 `plugin_market` 工具使用 | `pluginMarket` |
 | [`remote-config`](remote-config/README.zh.md) | 获取并持久化远程配置 | `remoteConfig` |
+| [`mio-plugin-preset`](mio-plugin-preset/README.zh.md) | 把 mioagent 插件目录的预设写入已安装插件，并为每个 profile 安装一次目录默认插件 | — |
 
 <a id="related-documentation"></a>
 ## 相关文档

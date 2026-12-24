@@ -1,6 +1,6 @@
 /** Desktop welcome presentation using mioagent SMS/password login. */
 import { useCallback, useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { SyntheticEvent } from 'react'
 import type {
   MioAccountView, MioAgreement, MioPasswordLoginRequest, MioResetPasswordRequest, MioSmsCode,
   MioSmsCodeRequest, MioSmsLoginRequest,
@@ -8,7 +8,7 @@ import type {
 import type { WelcomeApi } from '../welcome-api.ts'
 import css from './WelcomePage.module.css'
 
-function LoadingSpinner({ size = 20, className }: { size?: number; className?: string }) {
+function LoadingSpinner({ size = 20, className }: { size?: number; className?: string | undefined }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" className={className} aria-hidden="true">
       <path fill="currentColor" d="M8 0a8 8 0 1 0 8 8h-2a6 6 0 1 1-6-6z" opacity=".25" />
@@ -78,7 +78,7 @@ export function Welcome({ api }: { api: WelcomeApi }) {
 
   const requestCode = async (): Promise<void> => {
     if (!PHONE_PATTERN.test(phone)) {
-      setError(m.invalidPhone ?? 'Please enter a valid phone number')
+      setError(m.invalidPhone)
       return
     }
     setSending(true)
@@ -98,11 +98,11 @@ export function Welcome({ api }: { api: WelcomeApi }) {
   const startLogin = async (): Promise<void> => {
     if (submitting) return
     if (mode === 'sms' && code === '') {
-      setError(m.errorCodeRequire ?? 'Please enter the verification code')
+      setError(m.errorCodeRequire)
       return
     }
     if (mode === 'password' && password === '') {
-      setError(m.errorPasswordRequired ?? 'Please enter your password')
+      setError(m.errorPasswordRequired)
       return
     }
     setSubmitting(true)
@@ -127,11 +127,11 @@ export function Welcome({ api }: { api: WelcomeApi }) {
     }
   }
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const submit = async (event: SyntheticEvent): Promise<void> => {
     event.preventDefault()
     if (submitting) return
     if (!PHONE_PATTERN.test(phone)) {
-      setError(m.invalidPhone ?? 'Please enter a valid phone number')
+      setError(m.invalidPhone)
       return
     }
     if (!agreed) {
@@ -312,7 +312,7 @@ function ResetPasswordDialog({ open, onClose, onReset, sendSmsCode, t }: {
     }
   }
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const submit = async (event: SyntheticEvent): Promise<void> => {
     event.preventDefault()
     if (submitting) return
     if (!PHONE_PATTERN.test(phone)) {

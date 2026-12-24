@@ -27,24 +27,24 @@ export interface WelcomeOperations {
   /** @param eventName - allowed welcome event. @param attributes - approved fields without credentials. */
   analytics?<K extends WelcomeEventName>(eventName: K, attributes: ProductEventMap[K]): Promise<void>
   /** @returns the Host's current effective collection policy. */
-  analyticsEnabled(): Promise<boolean>
+  analyticsEnabled(this: void): Promise<boolean>
   /** @returns current mioagent account state. */
-  getState(): Promise<MioAccountView>
+  getState(this: void): Promise<MioAccountView>
   /** @param request - SMS code request. @returns the issued code metadata. */
-  sendSmsCode(request: MioSmsCodeRequest): Promise<MioSmsCode>
+  sendSmsCode(this: void, request: MioSmsCodeRequest): Promise<MioSmsCode>
   /** @param request - SMS login request. @returns the account view after login. */
-  loginWithSms(request: MioSmsLoginRequest): Promise<MioAccountView>
+  loginWithSms(this: void, request: MioSmsLoginRequest): Promise<MioAccountView>
   /** @param request - password login request. @returns the account view after login. */
-  loginWithPassword(request: MioPasswordLoginRequest): Promise<MioAccountView>
+  loginWithPassword(this: void, request: MioPasswordLoginRequest): Promise<MioAccountView>
   /** @param request - password reset request. @returns after reset completes. */
-  resetPassword(request: MioResetPasswordRequest): Promise<void>
+  resetPassword(this: void, request: MioResetPasswordRequest): Promise<void>
   /** @returns the list of agreements the user must accept. */
-  getAgreements(): Promise<readonly MioAgreement[]>
+  getAgreements(this: void): Promise<readonly MioAgreement[]>
   /**
    * Enter the workspace without completing login.
    * @returns completion after the workspace opens.
    */
-  skip(): Promise<void>
+  skip(this: void): Promise<void>
 }
 
 /** The renderer receives localized copy and login operations. */

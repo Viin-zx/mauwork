@@ -1,6 +1,6 @@
 /** SMS-authorized password reset dialog. */
 import { useCallback, useEffect, useState } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
+import type { ChangeEvent, SyntheticEvent } from 'react'
 import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   MioResetPasswordRequest, MioSmsCode, MioSmsCodeRequest,
@@ -105,7 +105,7 @@ export function ResetPasswordDialog({
     }
   }, [changing, phone, sendSmsCode, t])
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const submit = async (event: SyntheticEvent): Promise<void> => {
     event.preventDefault()
     if (submitting || success !== '') return
     if (!changing && !PHONE_PATTERN.test(phone)) {

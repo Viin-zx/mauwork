@@ -95,7 +95,7 @@ describe('account settings section', () => {
   it('buys a plan, shows the QR code, and refreshes after payment', async () => {
     const pending = Promise.withResolvers<MioOrderStatus>()
     const getOrder = vi.fn(() => pending.promise)
-    const purchasePlan = vi.fn(async () => PURCHASE)
+    const purchasePlan = vi.fn(async (_request: MioPurchaseRequest): Promise<MioPurchaseResult> => PURCHASE)
     const getSubscriptions = vi.fn(async () => ({ items: [], realtime: true }))
     render(<AccountSection {...props({ view: SIGNED_IN, expired: false }, {
       getOrder, purchasePlan, getSubscriptions,
@@ -106,9 +106,9 @@ describe('account settings section', () => {
     fireEvent.click(screen.getByRole('button', { name: 'purchase' }))
 
     expect(await screen.findByAltText('payQrTitle')).toBeDefined()
-    expect(purchasePlan).toHaveBeenCalledWith({
-      planId: PLAN.planId, requestId: expect.stringMatching(/^mio-[0-9a-z]+$/u), paymentChannel: 'WECHAT',
-    })
+    const [request] = purchasePlan.mock.calls[0] ?? []
+    expect(request).toMatchObject({ planId: PLAN.planId, paymentChannel: 'WECHAT' })
+    expect(request?.requestId).toMatch(/^mio-[0-9a-z]+$/u)
     expect(screen.getByText(/ord-1/u)).toBeDefined()
 
     await act(async () => { pending.resolve({ ...ORDER, paymentStatus: 'PAID' }) })
@@ -154,7 +154,7 @@ describe('account settings section', () => {
     const getAgreements = vi.fn(async () => [
       { agreementType: 'SUBSCRIPTION', title: 'Terms', content: '<p>terms</p>' },
     ])
-    const purchasePlan = vi.fn(async () => PURCHASE)
+    const purchasePlan = vi.fn(async (_request: MioPurchaseRequest): Promise<MioPurchaseResult> => PURCHASE)
     render(<AccountSection {...props({ view: SIGNED_IN, expired: false }, {
       getAgreements, purchasePlan,
     })} />)

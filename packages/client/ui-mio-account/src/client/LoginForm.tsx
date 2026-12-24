@@ -1,6 +1,6 @@
 /** SMS and password login form with agreements and password recovery. */
 import { useCallback, useEffect, useState } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
+import type { ChangeEvent, SyntheticEvent } from 'react'
 import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   MioAccountView, MioAgreement, MioPasswordLoginRequest, MioResetPasswordRequest, MioSmsCode,
@@ -137,7 +137,7 @@ export function LoginForm({
     }
   }, [submitting, mode, code, password, phone, smsRequestId, loginWithSms, loginWithPassword, t])
 
-  const submit = (event: FormEvent<HTMLFormElement>): void => {
+  const submit = (event: SyntheticEvent): void => {
     event.preventDefault()
     if (submitting) return
     if (!PHONE_PATTERN.test(phone)) {

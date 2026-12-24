@@ -43,6 +43,10 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function list(value: unknown): value is unknown[] {
+  return Array.isArray(value)
+}
+
 /**
  * Connect the native HTTP client to the Desktop Host; every request sends the
  * parent-owned `cookie` explicitly and uses no cookie jar.
@@ -87,7 +91,7 @@ export async function connectDesktopWelcome(
   }
   const settingsNamespaces = async (): Promise<unknown[]> => {
     const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} })
-    if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces')
+    if (!record(settings) || !list(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces')
     return settings.namespaces
   }
   const localeOf = (namespaces: unknown[]): string | null => {

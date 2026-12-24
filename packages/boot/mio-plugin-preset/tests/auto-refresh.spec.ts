@@ -112,12 +112,12 @@ describe('catalog refresh switch', () => {
 
   it('runs the startup overwrite after the first sign-in', async () => {
     const { ctx, settings, account } = fixture({ user: { channels: [{ id: 'mine' }] }, autoRefresh: true })
-    account.getState.mockResolvedValue({ status: 'signed-out', user: null } as never)
+    account.getState.mockResolvedValue({ status: 'signed-out', user: null })
     await ctx.plugin(sweep)
     await settle()
     expect(settings.replace).not.toHaveBeenCalled()
 
-    account.getState.mockResolvedValue({ status: 'signed-in', user: null } as never)
+    account.getState.mockResolvedValue({ status: 'signed-in', user: null })
     ctx.emit('mio-account/changed')
     await settle()
     expect(settings.replace).toHaveBeenCalledExactlyOnceWith('imagegen', {

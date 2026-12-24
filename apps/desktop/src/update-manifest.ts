@@ -77,7 +77,7 @@ export function manualUpdateSource(options: ManualUpdateOptions): ManualUpdateSo
       })
       if (!response.ok) throw new Error(`desktop update: latest.json answered ${String(response.status)}`)
       const body: unknown = await response.json()
-      const tag = typeof body === 'object' && body !== null && 'tag' in body ? (body as { tag: unknown }).tag : undefined
+      const tag = typeof body === 'object' && body !== null && 'tag' in body ? body.tag : undefined
       const release = typeof tag === 'string' ? releaseOfTag(tag) : undefined
       if (release === undefined) return undefined
       const current = releaseOf(options.currentVersion(), options.productVersion)

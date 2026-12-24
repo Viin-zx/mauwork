@@ -1854,7 +1854,7 @@ export function resolveDesktopLocale(locale: string): DesktopLocale {
   const primary = locale.toLowerCase().split('-')[0]
   if (primary !== undefined && Object.hasOwn(dictionaries, primary)) {
     const id = primary as keyof typeof dictionaries
-    return { id: id === 'zh' ? 'zh-CN' : id, messages: dictionaries[id] as DesktopMessages }
+    return { id: id === 'zh' ? 'zh-CN' : id, messages: dictionaries[id] }
   }
   return { id: 'en', messages: en }
 }

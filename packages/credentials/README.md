@@ -29,6 +29,7 @@ Three packages provide the credential feature: one stores, looks up, and removes
 | [`credentials/`](credentials/README.md) | Store, look up, and remove secrets at runtime while configuration only names them | `ctx.credentials` |
 | [`credentials-local/`](credentials-local/README.md) | The default on-machine store: a private YAML file that outranks environment fallbacks | registers `ctx.credentials` |
 | [`authorization/`](authorization/README.md) | Plugin-owned flows that obtain a credential by asking a human | `ctx.authorization` |
+| [`mio-account/`](mio-account/README.md) | Owns mioagent business sessions and resolves model credentials on demand | `ctx.mioAccount` |
 
 -----
 
