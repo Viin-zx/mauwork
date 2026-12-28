@@ -48,9 +48,10 @@ permissions:
 env:
   # One fixed test feed keeps every tag on the same OSS update path.
   FEED_RELEASE_ID: 0123456789abcdef0123456789abcdef
-  # Installed builds poll nightly.yml from that feed, and electron-builder names the
-  # metadata after this channel; the publish step reads the same value.
-  DSH_DESKTOP_UPDATE_CHANNEL: nightly
+  # Fresh installs default to the stable channel and poll stable.yml from that feed;
+  # electron-builder names the metadata after this channel and the publish step reads
+  # the same value.
+  DSH_DESKTOP_UPDATE_CHANNEL: stable
   # Released tags carry the product brand; local packaging keeps the build marker.
   DSH_BUILD_CLIENT_PROFILE: official
 
