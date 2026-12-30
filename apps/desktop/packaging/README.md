@@ -214,6 +214,8 @@ Add `--check` to validate local configuration and tools without building, or `--
 
 These commands ignore `.env.macos` and inherited release settings, use `com.deepseek.harness` as the app ID, and omit automatic-update and mandatory-update configuration. Build tools, standard network proxies, and `DSH_DESKTOP_NPM_REGISTRY` remain available from the shell. They skip Developer ID signing, Apple notarization, temporary signing keychains, and notarization proxy changes. Electron receives a local ad-hoc signature without certificates so the modified executable can run; the DMG is unsigned. Both preparation and the assembled application still run runtime integrity and smoke checks. Local builds omit update feeds, ZIPs, and release completion records, and the upload commands cannot publish them. macOS may require approval in System Settings → Privacy & Security to open an unnotarized application. These builds stage no Computer Use helper, so Computer Use reports the missing helper when it prepares.
 
+When GitHub-hosted macOS ARM64 runners are unavailable, run `bash apps/desktop/scripts/publish-macos-arm64-unsigned.sh --release-tag zr-X.Y.Z` on an Apple Silicon Mac from a clean `zr` checkout to build the official-branded unsigned arm64 DMG and publish it to the OSS `updates/` prefix, adding `mac-arm64` to the `latest.json` for that release tag. Pass `OSS_ACCESS_KEY_ID` and `OSS_ACCESS_KEY_SECRET` in the environment or enter them at the hidden prompts; OSS bucket, region, endpoint, and download origin default to the unsigned release workflow values.
+
 <a id="macos-release-signing"></a>
 
 ## macOS release signing and diagnostics

@@ -214,6 +214,8 @@ pnpm run package:desktop:mac:x64:unsigned
 
 这些命令忽略 `.env.macos` 和继承的发布配置，使用 `com.deepseek.harness` 作为应用 ID，并省略自动更新和强制更新配置。构建工具、标准网络代理与 `DSH_DESKTOP_NPM_REGISTRY` 仍可从 shell 提供。它们跳过 Developer ID 签名、Apple 公证、临时签名钥匙串和公证代理修改。Electron 使用无需证书的本地 ad-hoc 签名，以便修改后的可执行文件能够运行；DMG 不签名。准备阶段和组装后的应用仍执行运行时完整性与冒烟检查。本地构建不生成更新源、ZIP 或发布完成记录，上传命令无法发布这些产物。macOS 可能要求在“系统设置 → 隐私与安全性”中批准打开未经公证的应用。这类构建不放入 Computer Use helper，Computer Use 准备时会报告 helper 缺失。
 
+当 GitHub 托管的 macOS ARM64 运行器不可用时，可在干净的 `zr` 分支检出目录中用 Apple Silicon Mac 运行 `bash apps/desktop/scripts/publish-macos-arm64-unsigned.sh --release-tag zr-X.Y.Z`：脚本以官方品牌构建未签名 arm64 DMG，上传到 OSS 的 `updates/`，并为该发布标签的 `latest.json` 补上 `mac-arm64`。OSS 凭据来自 `OSS_ACCESS_KEY_ID` 与 `OSS_ACCESS_KEY_SECRET` 环境变量或终端隐藏输入；OSS 桶、区域、端点与下载 origin 默认沿用未签名发布工作流的值。
+
 <a id="macos-release-signing"></a>
 
 ## macOS 发布签名与诊断
